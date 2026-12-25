@@ -202,6 +202,14 @@ static float2 drops(float2 c, float seed, float dens, float rt) {
     return float2(exp(-d / (5 + 9 * h)), step(d, 1.0));
 }
 
+// The light around the same drops. y is continuous, so it has no steps and fades in at the front.
+static float halo(float2 c, float seed, float dens, float rt) {
+    float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = 8 + 15 * h1(c.x * 3.1 + seed);
+    float z = (rt * sp - c.y + .5) / per + h * 7, d = fract(z) * per;
+    if (h2(float2(c.x + seed, floor(z))) > dens) return 0;
+    return exp(-d / (5 + 9 * h)) * smoothstep(0.0, 1.4, d);
+}
+
 // Sparks inside a highlighted zone: about one character in four at a time.
 static float spark(float2 c, float time) {
     float t = time * 1.7 + h2(c + 3.3) * 9;
@@ -286,7 +294,9 @@ static float4 shade(float2 g, bool live, thread const World &w) {
     // An empty cell: the light shows a rain glyph. A cell with text: the same light falls on the text.
     float beside = inside && (holds(cellAt(gc - float2(1, 0), P, w)) || holds(cellAt(gc + float2(1, 0), P, w))) ? 1 : 0;
     float room = (1 - occ) * (1 - min(1.0, tx.a)) * (1 - .8 * beside * (1 - idle)) * open;
-    float lit = max(rb.x, far) * gain + kb.x, head = max(rb.y * gain, kb.y), pool = 0;
+    // The rain shines brighter than in the lab and every stream has a halo. The light it throws on text is unchanged.
+    float lit = max(rb.x, far) * gain * 1.45 + kb.x, head = max(rb.y * min(1.0, gain * 1.6), kb.y), pool = 0, across = l.x / cell.x - .5;
+    c += GREEN * halo(float2(rc.x, tg.y / cell.y + rows), 3, dn, RT) * .24 * min(1.0, gain * 1.6) * exp(-across * across * 7) * (1 - .7 * occ) * (1 - idle * .3) * open;
 
     if (u.tune.z > 0 && amt > .002) {        // random glow: rg a soft halo, ba this cell's own charge and flare
         constexpr sampler smooth(filter::linear, address::clamp_to_edge);
@@ -294,9 +304,10 @@ static float4 shade(float2 g, bool live, thread const World &w) {
         float fx = l.x / cell.x - .5, s = min(1.0, amt * 6) * u.tune.z;
         float4 own = all(gc >= 0) && all(gc < float2(u.grid.xy)) ? w.glow.read(uint2(uint(gc.x), uint(gc.y) * 2)) : 0;
         pool = min(1.3, hl.y * 1.15 + hl.x * .42) * s;  // lights every letter it touches, rain and text alike
-        c += GREEN * (hl.x * .20 + hl.y * .24) * exp(-fx * fx * 9) * s * (1 - .35 * occ) * open;
-        lit = max(lit, max(pool, max(own.b * 1.7, own.a * 1.5) * s));
-        head = max(head, max(smoothstep(.75, 1.0, own.b) * .8, smoothstep(.4, 1.0, own.a) * .9) * s);
+        // Stronger than in the lab, except behind text, which has to stay readable.
+        c += GREEN * (hl.x * .42 + hl.y * .46) * exp(-fx * fx * 7) * s * (1 - .7 * occ) * open;
+        lit = max(lit, max(pool, max(own.b * 2.3, own.a * 2.1) * s));
+        head = max(head, max(smoothstep(.55, .95, own.b), smoothstep(.3, .9, own.a)) * s);
     }
     for (int i = 0; i < u.more.y; i++) {   // a zone of cells lights up inside a blinking border
         Zone z = w.zones[i];
