@@ -1,0 +1,53 @@
+# Pushing a tag such as v0.2.0 tests, builds and publishes that version.
+# Started by hand it does everything except publish, as a rehearsal.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Release
+    needs: ci
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: matrix-terminal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build for Apple silicon and Intel
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; else version=0.0.0; fi
+          VERSION="$version" UNIVERSAL=1 scripts/build.sh
+          lipo build/MatrixTerminal.app/Contents/MacOS/MatrixTerminal -verify_arch arm64 x86_64
+          codesign --verify --strict build/MatrixTerminal.app
+          echo "ZIP=MatrixTerminal-$version.zip" >> "$GITHUB_ENV"
+      - name: Package
+        run: |
+          ditto -c -k --keepParent build/MatrixTerminal.app "$ZIP"
+          shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
+          cat > notes.md <<'NOTES'
+          Unzip and move the app to Applications. It needs macOS 14 or later.
+
+          The app is not notarized by Apple, so macOS blocks the first start. To allow it, open
+          System Settings, Privacy & Security, and choose Open Anyway.
+          NOTES
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes)
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" "${flags[@]}"
