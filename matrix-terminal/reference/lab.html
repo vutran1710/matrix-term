@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matrix terminal lab</title>
+<meta name="claude:search" content="An interactive motion prototype for a terminal app with falling green code rain, drawn on the GPU. Type into a simulated shell, open tabs and split panes, run commands as agents with a small robot face made of rain characters that shows their state, and tune how each transition moves, with presets, slow motion and copyable settings. Dark green on black, in the style of digital rain or cmatrix.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* One font for everything: a subset of HackGen (Hack + Gen Jyuu Gothic), SIL Open Font License 1.1, github.com/yuru7/HackGen */
+@font-face{font-family:"Lab Mono";font-weight:400;src:url(data:font/woff2;base64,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) format("woff2")}
+:root{color-scheme:dark;--bg:#020806;--panel:#07130e;--line:#143024;--ink:#d3efdf;--mute:#86ab98;--hot:#5dfc9b;--red:#ff6257}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "Lab Mono",Menlo,monospace;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+body.solo{grid-template-columns:minmax(0,1fr) 0}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;border-radius:6px}
+button:hover{background:#0f2a1e}
+:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
+@media(max-width:640px){body,body.solo{grid-template-columns:minmax(0,1fr);grid-template-rows:56% 44%}body.solo{grid-template-rows:100% 0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{display:grid;grid-template-rows:44px minmax(0,1fr)}
+header{display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+#tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1}
+#tabs button{flex:none;height:32px;padding:0 14px;color:var(--mute);transition:color .2s,background .2s}
+#tabs button[aria-selected=true]{color:var(--ink);background:#12301f}
+#tabs [data-st]::before{content:'';display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--mute)}#tabs [data-st=work]::before,#tabs [data-st=done]::before{background:var(--hot)}#tabs [data-st=wait]::before{background:#fff;box-shadow:0 0 8px 2px var(--hot)}#tabs [data-st=error]::before{background:var(--red)}
+header>button{height:32px;padding:0 10px;flex:none;color:var(--mute)}
+#screen{position:relative;overflow:hidden;cursor:text}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#kb{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;font-size:16px}
+#nogl{position:absolute;inset:0;margin:auto;height:3em;text-align:center}
+</style>
+<main>
+  <header>
+    <div id="tabs" role="tablist" aria-label="Terminal tabs"></div>
+    <button id="bNew" title="New tab (⌥T)">New tab</button>
+    <button id="bSplit" title="Split pane (⌥D)">Split</button>
+    <button id="bPanel" aria-expanded="true">Hide lab</button>
+  </header>
+  <div id="screen"><canvas id="gl"></canvas><textarea id="kb" aria-label="Terminal input" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><p id="nogl" hidden>This prototype needs WebGL 2, which this browser has turned off.</p></div>
+</main>
+<style>
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:14px 16px 24px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.solo aside{visibility:hidden}
+h1{font-size:18px;font-weight:400;margin:0 0 2px}
+aside p{margin:0 0 12px;color:var(--mute);font-size:13px}
+.seg{display:flex;gap:2px;background:#030b07;border-radius:8px;padding:3px;margin:0 0 10px}
+.seg button{flex:1 0 auto;height:32px;color:var(--mute);padding:0 4px}
+.seg button[aria-pressed=true]{background:#17402a;color:var(--ink)}
+.m{padding:9px 0;border-top:1px solid var(--line)}
+.m header{all:unset;display:flex;align-items:center;justify-content:space-between}
+.m b{font-weight:400;color:var(--ink)}
+.m header button{height:32px;padding:0 12px;color:var(--hot);margin-right:-8px}
+label{display:grid;grid-template-columns:118px minmax(0,1fr) 62px;align-items:center;gap:8px;color:var(--mute);font-size:13px;min-height:30px}
+output{text-align:right;white-space:nowrap;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{accent-color:var(--hot);width:100%;height:24px;margin:0}
+select{grid-column:2/4;background:#030b07;border:1px solid var(--line);border-radius:6px;height:32px;padding:0 6px}
+#stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+#stat div{color:var(--mute);font-size:13px}
+#stat b{display:block;color:var(--ink);font-size:18px;font-weight:400;font-variant-numeric:tabular-nums}
+#copy{width:100%;height:44px;background:var(--hot);color:#03110a;font-weight:400;margin-top:12px}
+#dump{width:100%;height:120px;background:#030b07;color:var(--ink);border:1px solid var(--line);margin-top:8px;font-size:13px}
+@media(max-width:640px){aside{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<aside aria-label="Motion lab">
+  <h1>Motion lab</h1>
+  <p>Simulated shell, real rendering. Click the terminal and type <span style="color:var(--hot)">help</span>.</p>
+  <div class="seg" id="presets" role="group" aria-label="Preset"></div>
+  <div class="seg" id="speeds" role="group" aria-label="Playback speed"></div>
+  <div id="stat"><div><b id="sF">-</b>frames/s</div><div><b id="sC">-</b>CPU/frame</div><div><b id="sK">-</b>key to draw</div></div>
+  <div id="moments"></div>
+  <button id="copy">Copy settings</button>
+  <textarea id="dump" readonly hidden aria-label="Settings to copy"></textarea>
+</aside>
+<script>
+{
+const $=id=>document.getElementById(id);
+/* ---------- settings ---------- */
+// Each moment: name, play id, controls [key,label,min,max,step,unit]
+const MOMENTS=[
+ ['Start-up','boot',[['boot','Duration',0,4000,100,'ms']]],
+ ['Typing','type',[['flash','Key afterglow',0,900,20,'ms'],['glide','Cursor glide',0,300,5,'ms'],['drip','Keys feed rain',0,100,1,'%']]],
+ ['Output','out',[['decode','Decode',0,600,10,'ms'],['stagger','Sweep',0,20,1,'ms/ch'],['scroll','Scroll ease',0,250,5,'ms']]],
+ ['Switch tab','tab',[['tabStyle','Style',['Rain wipe','Zoom','Decode in place']],['tab','Duration',0,1600,20,'ms']]],
+ ['Split pane','split',[['split','Duration',0,1400,20,'ms']]],
+ ['Clear screen','clear',[['clear','Fall time',0,1600,20,'ms']]],
+ ['Agent','agent',[]],
+ ['Error','err',[['err','Glitch',0,100,1,'%']]],
+ ['Idle','idle',[['idle','Starts after',0,120,5,'s']]],
+ ['Rain and glow',null,[['rain','Rain behind text',0,100,1,'%'],['bind','Rain lights text',0,100,1,'%'],['react','Reacts to load',0,100,1,'%'],['rglow','Random rain glow',0,100,1,'%'],['zone','Zone highlights',0,100,1,'%'],['glow','Overall glow',0,100,1,'%']]],
+];
+const PRESETS={
+ Daily:{zone:25,rglow:40,drip:55,bind:60,boot:1100,flash:260,glide:55,decode:110,stagger:2,scroll:70,tabStyle:1,tab:420,split:380,clear:460,err:35,idle:60,rain:16,react:40,glow:30},
+ Cinematic:{zone:60,rglow:75,drip:85,bind:90,boot:2400,flash:480,glide:90,decode:240,stagger:7,scroll:120,tabStyle:1,tab:950,split:760,clear:900,err:65,idle:30,rain:42,react:70,glow:55},
+ Overload:{zone:100,rglow:100,drip:100,bind:100,boot:3400,flash:800,glide:150,decode:460,stagger:13,scroll:180,tabStyle:1,tab:1300,split:1200,clear:1400,err:100,idle:15,rain:60,react:100,glow:90},
+ Still:{zone:0,rglow:0,drip:0,bind:0,boot:0,flash:0,glide:0,decode:0,stagger:0,scroll:0,tabStyle:0,tab:0,split:0,clear:0,err:0,idle:0,rain:0,react:0,glow:12},
+};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let preset=calm?'Still':'Cinematic', S={...PRESETS[preset]}, speed=1;
+try{const o=JSON.parse(localStorage.getItem('mtlab')||'null');if(o&&PRESETS[o.preset]){preset=o.preset;S={...PRESETS[preset]}}else if(o&&o.S){for(const k in S)if(Number.isFinite(o.S[k]))S[k]=o.S[k];preset='';if(!o.v)S.tabStyle=1}}catch(e){}
+const save=()=>{try{localStorage.setItem('mtlab',JSON.stringify({S,preset,v:2}))}catch(e){}};
+
+/* ---------- glyph table ---------- */
+const SPECIAL='┌┐└┘│─┼█░●✓✗→▸…·';
+const RAINCH=[...Array.from({length:45},(_,i)=>String.fromCharCode(0xFF71+i)),...'0123456789:=*+<>'];
+const GLYPHS=[' ',...Array.from({length:94},(_,i)=>String.fromCharCode(33+i)),...SPECIAL];
+const KS=GLYPHS.length,KN=RAINCH.length,ID=new Map(GLYPHS.map((c,i)=>[c,i]));
+const gid=c=>ID.get(c)??ID.get('·');
+// colour ids: 0 text 1 dim 2 bright 3 mint 4 red 5 teal
+const PAL=[.30,.86,.50, .13,.46,.28, .45,1,.62, .64,1,.78, 1,.33,.28, .24,.80,.60];
+
+/* ---------- GPU ---------- */
+const VS=`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+const FS=`#version 300 es
+precision highp float;precision highp int;
+#define OV 3
+#define AGH 11
+uniform sampler2D uA;uniform highp sampler2D uD;
+uniform vec2 uRes,uCell,uOrg,uGrid,uAS;uniform float uT,uRT,uRain,uIdle,uErrK,uClr,uDpr;
+uniform int uNP;uniform vec4 uP[4],uS[4],uCH[4],uTr;uniform float uRR[4],uE[4],uDrip,uBind;uniform vec4 uK[12],uGW[3],uGS[3],uGX[3];uniform vec2 uZH;uniform float uRG;uniform sampler2D uL;uniform vec4 uZn[2];uniform vec2 uZt[2];uniform vec3 uPal[6];
+out vec4 o;
+const float KS=${KS}.,KN=${KN}.;
+const vec3 HOT=vec3(.84,1.,.91);
+float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
+float gl(float id,vec2 l){l=clamp(l,vec2(.5),uCell-.5);return texture(uA,(vec2(mod(id,16.),floor(id/16.))*uCell+l)/uAS).r;}
+float kata(vec2 c,float rate){return KS+floor(h2(c+floor(uT*rate+h2(c)*9.)*17.3)*KN);}
+int paneOf(vec2 c){for(int i=0;i<uNP;i++){vec4 p=uP[i];if(c.x>=p.x&&c.y>=p.y&&c.x<p.x+p.z&&c.y<p.y+p.w)return i;}return -1;}
+float occ=0.;
+vec4 cellAt(vec2 c,float row,vec2 l,float foc,int layer);
+// layer 0: live state of the cell. 1: what the cell showed before its last change.
+vec4 text(vec2 g,int layer){
+  vec2 c=floor(g/uCell);if(c.x<0.||c.y<0.||c.x>=uGrid.x||c.y>=uGrid.y)return vec4(0);
+  vec2 l=g-c*uCell;float row=c.y,foc=1.;int pi=paneOf(c);
+  if(pi>=0){vec4 P=uP[pi];float y=g.y-P.y*uCell.y-uS[pi].x,r=floor(y/uCell.y);l.y=y-r*uCell.y;
+    if(r>=P.w||r<-float(OV))return vec4(0);
+    row=r>=0.?P.y+r:uGrid.y+float(pi*OV+OV)+r;foc=uS[pi].y;}
+  return cellAt(c,row,l,foc,layer);
+}
+vec4 cellAt(vec2 c,float row,vec2 l,float foc,int layer){
+  int RT=int(uGrid.y)+4*OV+3*AGH;
+  vec4 A=texelFetch(uD,ivec2(int(c.x),int(row)),0);
+  if(layer==1){if(A.z<.5)return vec4(0);occ=1.;float m=gl(A.z,l);return vec4(uPal[int(A.w)]*m*foc,m);}
+  vec4 B=texelFetch(uD,ivec2(int(c.x),int(row)+RT),0);
+  float t=uT-B.x,a=t/max(B.y,1e-4),r=h2(c+B.x);
+  vec3 nc=uPal[int(A.y)],pc=uPal[int(A.w)];
+  occ=max(occ,A.x>.5?1.:0.);
+  float id=0.,k=1.;vec3 col=nc;
+  if(B.z<.5){                       // typed: new glyph is up on the very first frame
+    id=A.x;float heat=exp(-a*3.)*B.w;col=mix(nc,HOT,heat);
+    if(id<.5){id=A.z;col=mix(pc,HOT,.3);k=B.w*exp(-a*7.);}
+  }else if(a<0.){                   // waiting for its turn
+    if(B.z>2.5)return vec4(0);id=A.z;col=pc;
+  }else if(B.z<1.5||B.z>2.5){       // decode
+    if(a<1.){id=(A.x>.5||A.z>.5)?kata(c+B.x,26.):0.;col=mix(HOT,nc,a*.8);k=A.x>.5?.55+.45*a:1.-a;}
+    else{id=A.x;col=mix(nc,HOT,.8*exp(-(a-1.)*2.2));}
+  }else{                            // rain front passes through
+    float done=step(.3+.6*r,a);
+    if(done>.5&&A.x>.5){id=A.x;col=mix(nc,HOT,.6*exp(-(a-.3)*2.));}
+    else if(a<1.){id=kata(c,14.);float q=1.-a;col=mix(uPal[0],HOT,smoothstep(.16,.0,a));k=a<.1?1.:q*q*.8;}
+  }
+  if(id<.5||k<.004)return vec4(0);
+  float m=gl(id,l)*k;return vec4(col*m*foc,m);
+}
+float has(vec2 c,int layer){return c.x<0.||c.y<0.||c.x>=uGrid.x||c.y>=uGrid.y?0.:step(.5,layer==1?texelFetch(uD,ivec2(c),0).z:texelFetch(uD,ivec2(c),0).x);}
+// One light field over one glyph grid. x: brightness, y: head of a drop.
+vec2 drops(vec2 c,float seed,float dens){
+  float h=h1(c.x+seed),per=26.+44.*h1(c.x*1.7+seed),sp=8.+15.*h1(c.x*3.1+seed);
+  float z=(uRT*sp-c.y)/per+h*7.,d=fract(z)*per;
+  if(h2(vec2(c.x+seed,floor(z)))>dens)return vec2(0);
+  return vec2(exp(-d/(5.+9.*h)),step(d,1.));
+}
+// Sparks inside a highlighted zone: about one character in four at a time.
+float spark(vec2 c){float t=uT*1.7+h2(c+3.3)*9.;return h2(c+floor(t)*5.1)>.74?pow(sin(fract(t)*3.1416),1.4):0.;}
+float rid(vec2 c,float seed){return KS+floor(h2(c+seed+floor(uRT*(1.+3.*h2(c))+h1(c.x+seed)*9.)*3.7)*KN);}
+// Each keystroke lands from above, drips on below, and sends a ring through the grid.
+vec2 keys(vec2 c,int pi){
+  vec2 r=vec2(0);
+  for(int i=0;i<12;i++){vec4 k=uK[i];if(k.z<0.||int(k.w)!=pi)continue;
+    vec2 d=c-k.xy;float t=k.z;
+    if(abs(d.x)<.5){float q=t*26.-d.y,f=exp(-t*2.4);
+      if(d.y<0.)r.x=max(r.x,exp(d.y/5.)*exp(-t*5.));
+      else if(d.y>0.&&q>0.)r=max(r,vec2(exp(-q/5.)*f,step(q,1.3)*f));}
+    float w=abs(length(d*vec2(.55,1.))-t*20.);
+    r.x=max(r.x,.5*(1.-smoothstep(.4,1.6,w))*exp(-t*5.)*step(.35,h2(c)));}
+  return r*uDrip;
+}
+const vec3 bg=vec3(.006,.026,.019);
+// The agent lives on the terminal grid: every part of it is a character, and the same rain falls through it.
+// Robot cells show the very glyph the rain has there; they just stay lit.
+vec3 agentWin(vec2 g,int i,float dn,float amt){
+  vec4 W=uGW[i],G=uGS[i],X=uGX[i];vec2 gc=floor(g/uCell),f=g-gc*uCell,c=gc-W.xy;
+  vec2 rc=gc+vec2(0,uNP>0?uRR[max(paneOf(gc),0)]:0.);
+  vec3 key=mix(uPal[0],uPal[4],X.y),hot=mix(HOT,vec3(1.,.78,.74),X.y),col=bg;
+  float gain=(.38+.62*amt*amt)*min(1.,amt*12.);vec2 rb=amt>.002?drops(rc,3.,dn):vec2(0);
+  float h=h1(gc.x*1.3+float(i)*31.),per=11.+9.*h,q=fract((G.x*(6.+8.*h)-c.y)/per+h*5.)*per;   // extra fall, driven by the agent's work
+  float own=exp(-q/3.)*step(.35,h),ohd=step(q,1.)*step(.35,h),lit=max(rb.x*gain,own*.45),head=max(rb.y*gain,ohd*.8);
+  float rm=gl(rid(rc,3.),f);int row=int(uGrid.y)+4*OV+i*AGH+int(c.y);
+  vec4 A=texelFetch(uD,ivec2(int(c.x),row),0);
+  if(c.y<W.w-2.5){float ge=0.,gs=0.;                      // light spilling from the lit cells: eyes strong, shell soft
+    for(int y=-1;y<=1;y++)for(int x=-3;x<=3;x++){vec2 n=c+vec2(x,y);if(n.x<1.||n.y<1.||n.x>W.z-2.||n.y>W.w-4.)continue;
+      vec4 N=texelFetch(uD,ivec2(int(n.x),row+y),0);if(N.x<KS||(N.y>.5&&N.y<1.5))continue;
+      vec2 d=(f-(vec2(x,y)+.5)*uCell)/uCell.y;float w=exp(-dot(d,d)*4.5);if(N.y>2.5&&N.y<3.5)ge+=w;else gs+=w;}
+    float br=.85+.15*sin(uT*2.2)+G.w*.45*sin(uT*5.);       // it breathes, and beats when it needs you
+    col+=(mix(uPal[0],uPal[4],X.y)*(gs*.055+ge*.15)+hot*ge*.035)*br;}
+  if(A.x>=KS){float age=uT-texelFetch(uD,ivec2(int(c.x),row+int(uGrid.y)+4*OV+3*AGH),0).x;
+    if(A.y>.5&&A.y<1.5)return col+key*rm*.10;             // inside of the head
+    bool eye=A.y>2.5&&A.y<3.5;float fl=exp(-max(age,0.)*5.)*.6;
+    return col+mix(eye?mix(uPal[3],vec3(1.,.74,.68),X.y):uPal[int(A.y)]*.92,mix(HOT,vec3(1.,.82,.78),X.y),clamp(max(eye?.75:0.,max(fl,max(lit*.4,head*.7))),0.,1.))*rm*(eye?1.6:1.15);}
+  occ=0.;vec4 t=cellAt(c,float(row),f,1.,0);
+  bool edge=c.x<.5||c.y<.5||c.x>W.z-1.5||c.y>W.w-1.5;
+  if(occ>.5||t.a>0.){float pulse=edge?max(G.w*G.w*(.5+.5*sin(uT*5.)),X.z):0.;
+    vec3 tc=edge?mix(t.rgb,mix(t.rgb,uPal[4]*t.a,X.y),1.):t.rgb;return col+mix(tc*(edge?1.35:1.),HOT*t.a,clamp(max(lit*.5,pulse),0.,1.));}
+  if(c.y>W.w-3.5)rm*=.12;else rm*=.6;                     // keep the face, name and status readable
+  return col+mix(key*lit,hot*max(lit,head),min(1.,head*1.2))*rm;
+}
+// The whole world at grid position g: text, rain, keystrokes and cursor. layer 1 is the tab being left.
+vec3 shade(vec2 g,int layer){
+  occ=0.;int pi=paneOf(floor(g/uCell));vec4 tx=text(g,layer);float boost=min(uTr.x,1.)*sin(clamp(uTr.y,0.,1.)*3.1416)*.5;
+  if(layer==0&&pi>=0&&uS[pi].z>=0.){          // clear: old text lets go and falls, column by column
+    float t=uS[pi].z,w=t-.38*h2(vec2(floor(g.x/uCell.x),3.));
+    vec4 P=uP[pi];float dy=max(w,0.);dy=floor(dy*dy*P.w*2.3)*uCell.y;vec2 s=vec2(g.x,g.y-dy);
+    if(s.y>=P.y*uCell.y){vec4 f=text(s,1);f.rgb=mix(f.rgb,HOT*f.a,clamp(w*1.6,0.,.55));tx+=f*(1.-smoothstep(.65,1.,t));}
+    boost=max(boost,(1.-t)*.25);
+  }
+  tx*=1.-uIdle*.93;occ*=1.-uIdle;
+  float amt=min(1.,max(uRain,uIdle)+boost),dn=.18+.62*amt;vec3 c=bg;
+  float sl=pi>=0?uS[pi].x:0.;vec2 tg=g-vec2(0,sl),gc=floor(tg/uCell),gl0=tg-gc*uCell,rc=gc+vec2(0,pi>=0?uRR[pi]:0.),rb=amt>.002?drops(rc,3.,dn):vec2(0),kb=pi>=0?keys(rc,pi):vec2(0);
+  if(pi>=0){vec2 cc=floor((uCH[pi].zw-vec2(0,sl))/uCell+.5),d=cc-gc;   // the cursor is the head of a standing stream
+    if(abs(d.x)<.5&&d.y>0.)kb.x=max(kb.x,.5*uDrip*uS[pi].w*exp(-d.y/4.)*(.75+.25*sin(uT*5.+d.y*1.6)));}
+  float gain=(.38+.62*amt*amt)*min(1.,amt*12.),far=amt>.002?drops(rc,71.,dn).x*.35:0.;  // fainter second fall, same grid and size
+  // empty cell: the light shows a rain glyph. Text cell: the same light falls on the text.
+  float free=(1.-occ)*(1.-min(1.,tx.a))*(1.-.8*max(has(gc-vec2(1,0),layer),has(gc+vec2(1,0),layer))*(1.-uIdle)),lit=max(rb.x,far)*gain+kb.x,head=max(rb.y*gain,kb.y);
+  float pool=0.;
+  if(uRG>0.&&amt>.002){               // random glow, prepared per cell in uL: rg soft halo, ba this cell's own charge and flare
+    vec2 hl=texture(uL,vec2(gc.x+.5,tg.y/uCell.y)/uGrid).rg*2.;float fx=gl0.x/uCell.x-.5;vec4 own=gc.x>=0.&&gc.y>=0.&&gc.x<uGrid.x&&gc.y<uGrid.y?texelFetch(uL,ivec2(int(gc.x),int(gc.y)*2),0):vec4(0);
+    float k=min(1.,amt*6.)*uRG;
+    pool=min(1.3,hl.y*1.15+hl.x*.42)*k;                  // lights every letter it touches, rain and text alike
+    c+=uPal[0]*(hl.x*.20+hl.y*.24)*exp(-fx*fx*9.)*k*(1.-.35*occ);
+    lit=max(lit,max(pool,max(own.b*1.7,own.a*1.5)*k));head=max(head,max(smoothstep(.75,1.,own.b)*.8,smoothstep(.4,1.,own.a)*.9)*k);}
+  for(int i=0;i<2;i++){               // a zone of cells lights up inside a blinking border. uZt: fill, border
+    if(uZt[i].x<=.001)continue;vec2 hs=uZn[i].zw*uCell*.5,pad=uCell*vec2(2.,1.),q=abs(tg-uZn[i].xy*uCell-hs)-hs;
+    float d=max(q.x,q.y),D=abs(max(q.x-pad.x,q.y-pad.y));bool in2=q.x<pad.x&&q.y<pad.y;
+    if(d<0.){float z=uZt[i].x,fz=0.,cx=gl0.x/uCell.x-.5;   // characters burn, and random ones flare up and down their column
+      for(int k=-2;k<=2;k++){float n=rc.y+float(k),dy=gl0.y/uCell.y-.5-float(k);fz+=spark(vec2(gc.x,n))*exp(-dy*dy*.7);}
+      fz=min(fz,1.4);lit=max(lit,z*(.72+.75*fz));head=max(head,z*smoothstep(.3,.9,spark(rc)));pool=max(pool,z*(.3+.6*fz));
+      c+=uPal[0]*z*(.05+.42*fz)*exp(-cx*cx*6.)*(1.-smoothstep(-.75*uCell.y,0.,q.y));}
+    else if(in2)lit*=1.-.85*uZt[i].x;                     // clear gap between the characters and the border
+    if(in2)c+=uPal[0]*uZt[i].x*.02;
+    c+=uPal[0]*(.50*(1.-smoothstep(uDpr*.5,uDpr*.5+1.,D))+.07*exp(-D/(uCell.y*.2)))*uZt[i].y;}
+  if(lit>.004)c+=mix(uPal[0]*lit,HOT*max(lit,head),min(1.,head*1.2))*gl(rid(rc,3.),gl0)*free;
+  float L=clamp(max(rb.x*.75,rb.y)*uBind+kb.x+kb.y+pool*.7,0.,1.)*(1.-uIdle);
+  tx.rgb=mix(tx.rgb*(1.-.24*uBind),HOT*tx.a,L*.8);
+  c+=tx.rgb;
+  if(layer==0)for(int i=0;i<uNP;i++){// cursor: a lit glyph that never settles, with a swept trail
+    vec2 a=uCH[i].xy,b=uCH[i].zw,h=uCell*.5,d=b-a;float D=dot(d,d),k=D>.5?clamp(dot(g-h-a,d)/D,0.,1.):1.;
+    vec2 q=abs(g-h-a-d*k)-h+vec2(0,uCell.y*.06);float m=1.-clamp(max(q.x,q.y)+.5,0.,1.);
+    if(m<=0.)continue;m*=mix(.15,1.,k*k)*(1.-uIdle)*uS[i].w;
+    vec2 l=g-b;float in1=step(0.,l.x)*step(l.x,uCell.x)*step(0.,l.y)*step(l.y,uCell.y)*(1.-occ);
+    float gy=in1*gl(kata(gc,9.),l);
+    vec3 solid=mix(HOT*vec3(.75,1.,.85),bg,min(1.,tx.a)),live=c+uPal[0]*.42+HOT*gy;
+    c=mix(c,mix(solid,live,uDrip>0.?1.:0.),m);}
+  return c;
+}
+void main(){
+  vec2 g=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)-uOrg,g0=g;
+  int pi=paneOf(floor(g/uCell));float e=pi>=0?uE[pi]:0.;
+  if(e>.004){float band=floor(g.y/(uCell.y*(1.+floor(h1(floor(uT*22.))*3.))));float n=h2(vec2(band,floor(uT*34.)));
+    if(n>.45)g.x+=floor((n-.72)*e*22.+.5)*uCell.x;}
+  vec3 c;
+  if(uTr.x>.5){                     // zoom: the cursor block opens into a glowing doorway, the next tab is inside it
+    float k=clamp(uTr.y,0.,1.),z=1.-pow(1.-pow(k,1.25),2.6);
+    int outer=1,inner=0;if(uTr.x>1.5){z=1.-z;outer=0;inner=1;}   // going back: the same move, reversed
+    vec2 m=uRes*.5-uOrg,f=uTr.zw;float S=exp(z*log(uRes.y*1.12/uZH.y));
+    vec2 P=mix(f,m,smoothstep(0.,.8,z)),q=g-P,H=vec2(mix(uZH.x/uZH.y,uRes.x/uRes.y,smoothstep(.05,.75,z)),1.)*uZH.y*S*.5;
+    vec2 d2=abs(q)-H;float d=max(d2.x,d2.y),in1=clamp(.5-d,0.,1.);
+    vec3 A=bg,B=bg;
+    if(in1<1.)A=mix(bg,shade(f+q/S,outer),1.-.7*smoothstep(.2,.9,z));
+    if(in1>0.)B=mix((uPal[0]*.75+HOT*.25)*(uZH.y>uCell.y*2.?.3:1.),shade(m+(g-mix(P,m,step(uRes.y*.5,H.y)))*max(1.,uRes.y*.5/H.y),inner),smoothstep(.22,.6,z));
+    c=mix(A,B,in1);
+    float out1=1.-smoothstep(.88,1.,z),lw=uDpr*(1.+2.5*z),gw=uCell.y*(.25+1.3*z);
+    for(int i=0;i<3;i++){           // the frame, then two echoes already rushing past
+      vec2 e2=abs(q)-H*(1.+float(i)*(.28+.5*z));float D=abs(length(max(e2,0.))+min(max(e2.x,e2.y),0.)),w=i==0?1.:(i==1?.34:.15)*smoothstep(.05,.3,z);
+      c+=(HOT*(1.-smoothstep(lw*.5,lw*.5+1.,D))+uPal[0]*.7*exp(-D/gw))*w*out1;}
+  }else c=shade(g,0);
+  for(int i=0;i<3;i++){             // agent windows float above every tab, and appear cell by cell
+    vec4 W=uGW[i],X=uGX[i];vec2 cc=floor(g0/uCell),q=cc-W.xy;
+    if(W.z<1.||q.x<0.||q.y<0.||q.x>=W.z||q.y>=W.w)continue;
+    if(h2(cc+7.)*.7+.3*q.y/W.w<min(X.x*1.02,X.w)){float amt=min(1.,max(uRain,uIdle));c=agentWin(g0,i,.18+.62*amt,amt);}}
+  if(e>.004)c=mix(c,vec3(1.,.2,.16)*(dot(c,vec3(.4))+.05),min(1.,e*.85));
+  o=vec4(c,1);
+}`;
+const FL=`#version 300 es
+precision highp float;precision highp int;uniform float uT,uRT,uDn,uAsp;uniform int uNP;uniform vec4 uP[4];uniform float uRR[4];out vec4 o;
+float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.13);}
+// Some drops carry a charge and glow, each with its own strength and flicker. y is continuous, so the light is smooth.
+float charge(float x,float y,float dens){
+  float h=h1(x+3.),per=26.+44.*h1(x*1.7+3.),sp=8.+15.*h1(x*3.1+3.),z=(uRT*sp-y)/per+h*7.,n=floor(z),d=fract(z)*per;
+  if(h2(vec2(x+3.,n))>dens)return 0.;
+  float r=h2(vec2(x*1.9+11.,n+5.));if(r<.62)return 0.;
+  return (r-.45)*1.8*(.72+.28*sin(uT*(1.5+4.*h)+r*40.))*exp(-d/(3.5+6.*h))*smoothstep(0.,.8,d);
+}
+// Now and then a single character flares up by itself.
+float flare(vec2 c){float t=uT*.36+h2(c)*13.;return h2(c+floor(t)*7.7)>.990?pow(sin(fract(t)*3.1416),2.):0.;}
+void main(){
+  vec2 q=vec2(gl_FragCoord.x-.5,gl_FragCoord.y*.5),gc=vec2(q.x,floor(q.y));float off=0.,halo=0.,fh=0.;
+  for(int i=0;i<uNP;i++){vec4 p=uP[i];if(gc.x>=p.x&&gc.y>=p.y&&gc.x<p.x+p.z&&gc.y<p.y+p.w)off=uRR[i];}
+  float y=q.y+off,cy=gc.y+off;
+  // light runs up and down its own column, never sideways
+  halo=charge(gc.x,y,uDn);
+  for(int k=-7;k<=7;k++){float n=cy+float(k),dy=y-n-.5;fh+=flare(vec2(gc.x,n))*exp(-dy*dy*.085);}
+  o=vec4(halo*.5,fh*.5,charge(gc.x,cy+.5,uDn),flare(vec2(gc.x,cy)));
+}`;
+const BS=`#version 300 es
+precision highp float;uniform sampler2D uX,uY;uniform vec2 uR,uV;uniform float uM,uG;out vec4 o;
+void main(){vec2 u=gl_FragCoord.xy/uR;
+ if(uM<.5){vec3 c=vec3(0);for(int i=0;i<4;i++)c+=texture(uX,u+(vec2(i&1,i>>1)-.5)*uV).rgb*.25;o=vec4(c*smoothstep(.04,.6,max(c.r,max(c.g,c.b))),1);}
+ else if(uM<1.5){vec3 c=texture(uX,u).rgb*.227;vec2 d=uV;
+  c+=(texture(uX,u+d*1.385).rgb+texture(uX,u-d*1.385).rgb)*.316+(texture(uX,u+d*3.231).rgb+texture(uX,u-d*3.231).rgb)*.0703;o=vec4(c,1);}
+ else o=vec4(texture(uX,u).rgb+texture(uY,u).rgb*uG,1);}`;
+const cv=$('gl'),scr=$('screen'),kb=$('kb');
+const gl=cv.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'low-power',desynchronized:true});
+if(!gl)$('nogl').hidden=false;
+let pM,pB,pL,uL_,glo,uM,uB,atlas,dataT,fbo=[],cw=9,ch=20,cols=80,rows=24,ox=0,oy=0,dpr=1,AW=0,AH=0;
+const OV=3,AGH=11,AGW=22;let RT=0,D=new Float32Array(0);
+const prog=f=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);return p};
+const locs=p=>{const o={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(p,i).name.replace('[0]','');o[a]=gl.getUniformLocation(p,a)}return o};
+const tex=f=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);for(const k of['MIN','MAG'])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k+'_FILTER'],f);for(const k of['S','T'])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_WRAP_'+k],gl.CLAMP_TO_EDGE);return t};
+function initGL(){pM=prog(FS);pB=prog(BS);pL=prog(FL);uL_=locs(pL);glo={t:tex(gl.LINEAR),f:gl.createFramebuffer()};uM=locs(pM);uB=locs(pB);atlas=tex(gl.LINEAR);dataT=tex(gl.NEAREST);
+ gl.bindVertexArray(gl.createVertexArray());fbo=[0,1,2].map(()=>({t:tex(gl.LINEAR),f:gl.createFramebuffer(),w:0,h:0}))}
+function drawAtlas(px){
+ const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+ const F=px+'px "Lab Mono",Menlo,monospace';x.font=F;cw=Math.round(x.measureText('M').width);ch=Math.round(px*1.42);
+ const n=KS+KN;AW=c.width=cw*16;AH=c.height=ch*Math.ceil(n/16);x.fillStyle='#fff';x.textBaseline='middle';x.textAlign='center';x.font=F;
+ for(let i=1;i<n;i++){const X=i%16*cw,Y=(i>>4)*ch,s=i<KS?GLYPHS[i]:RAINCH[i-KS],w=Math.max(1,Math.round(px/14));
+  x.save();x.beginPath();x.rect(X,Y,cw,ch);x.clip();
+  if(s==='│')x.fillRect(X+(cw-w>>1),Y,w,ch);else if(s==='─')x.fillRect(X,Y+(ch-w>>1),cw,w);
+  else if('┌┐└┘'.includes(s)){const v=(cw-w>>1),z=(ch-w>>1),R=s==='┌'||s==='└',B=s==='┌'||s==='┐';x.fillRect(R?X+v:X,Y+z,R?cw-v:v+w,w);x.fillRect(X+v,B?Y+z:Y,w,B?ch-z:z+w)}
+  else if(s==='┼'){x.fillRect(X+(cw-w>>1),Y,w,ch);x.fillRect(X,Y+(ch-w>>1),cw,w)}
+  else if(s==='█')x.fillRect(X,Y+ch*.2,cw,ch*.6);
+  else if(s==='░'){x.globalAlpha=.25;x.fillRect(X,Y+ch*.2,cw,ch*.6)}
+  else{const m=X+cw/2,z=Y+ch/2,u=cw/2,line=(...p)=>{x.beginPath();x.lineWidth=w*1.4;x.strokeStyle='#fff';p.forEach(([a,b],i)=>x[i?'lineTo':'moveTo'](m+a*u,z+b*u));x.stroke()},dot=(a,q)=>{x.beginPath();x.arc(m+a*u,z,q*u,0,7);x.fill()};
+   if(s==='●')dot(0,.72);else if(s==='·')dot(0,.24);else if(s==='…'){dot(-.62,.17);dot(0,.17);dot(.62,.17)}   // the few symbols are drawn to the cell
+   else if(s==='✓')line([-.75,.05],[-.2,.7],[.8,-.75]);else if(s==='✗'){line([-.65,-.65],[.65,.65]);line([.65,-.65],[-.65,.65])}
+   else if(s==='→'){line([-.85,0],[.8,0]);line([.2,-.6],[.8,0],[.2,.6])}else if(s==='▸'){x.beginPath();x.moveTo(m-.5*u,z-.7*u);x.lineTo(m+.65*u,z);x.lineTo(m-.5*u,z+.7*u);x.fill()}
+   else{x.translate(m,z+px*.04);if(i>=KS)x.scale(-1,1);x.fillText(s,0,0)}}   // same font, same size, same baseline; rain is only mirrored
+  x.restore()}
+ gl.bindTexture(gl.TEXTURE_2D,atlas);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+ const im=x.getImageData(0,0,AW,AH).data,r=new Uint8Array(AW*AH);for(let i=0;i<r.length;i++)r[i]=im[i*4+3];
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,AW,AH,0,gl.RED,gl.UNSIGNED_BYTE,r);
+}
+function resize(){
+ const w=scr.clientWidth,h=scr.clientHeight;if(!w||!h)return;dpr=Math.min(devicePixelRatio||1,2);
+ cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);drawAtlas(Math.round((w<500?13:15)*dpr));
+ const pad=Math.round(12*dpr);cols=Math.max(10,Math.floor((cv.width-2*pad)/cw));rows=Math.max(5,Math.floor((cv.height-2*pad)/ch));
+ ox=Math.floor((cv.width-cols*cw)/2);oy=pad;RT=rows+4*OV+3*AGH;D=new Float32Array(cols*RT*8);
+ gl.bindTexture(gl.TEXTURE_2D,dataT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,cols,RT*2,0,gl.RGBA,gl.FLOAT,D);
+ gl.bindTexture(gl.TEXTURE_2D,glo.t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,cols,rows*2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,glo.f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,glo.t,0);
+ fbo.forEach((b,i)=>{b.w=i?cv.width>>2:cv.width;b.h=i?cv.height>>2:cv.height;gl.bindTexture(gl.TEXTURE_2D,b.t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,b.w,b.h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,b.f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,b.t,0)});
+}
+
+/* ---------- cell grid: diff the wanted screen against the shown one ---------- */
+let T=0,RTm=0,busy=0,dirtyD=true,trans={k:0,t0:0,dur:0};
+const FX={ // each returns [mode,t0,duration,heat]
+ cut:()=>[0,T,.001,0],
+ type:()=>[0,T,S.flash/1000||.001,S.flash?1:0],
+ out:(x,y)=>S.decode||S.stagger?[1,T+x*S.stagger/1000+Math.random()*S.decode/3000,S.decode/1000||.001,1]:FX.cut(),
+ fresh:(x,y)=>[3,T+S.clear/4000+x*S.stagger/1000,S.decode/1000||.001,1],
+ morph:()=>[1,T+Math.random()*S.split/2500,S.split/3000||.001,1],
+};
+const colR=n=>{const v=Math.sin(n*91.7+wipeSeed)*43758.5;return v-Math.floor(v)};let wipeSeed=0;
+const wipe=ms=>{wipeSeed=Math.random()*99;const d=ms/1000;return d?(x,y,h)=>[2,T+d*(.34*colR(x)+.36*y/Math.max(1,h)),d*.3,1]:FX.cut};
+const scatter=ms=>ms?()=>[1,T+Math.random()*ms/1600,ms/2700,1]:FX.cut;
+function put(x,row,g,c,fx,force,ly,lh){
+ const i=(row*cols+x)*4;if(!force&&D[i]===g&&(D[i+1]===c||!g))return;
+ const j=i+RT*cols*4,f=fx(x,ly??row,lh??rows);
+ D[i+2]=D[i];D[i+3]=D[i+1];D[i]=g;D[i+1]=c;D[j]=f[1];D[j+1]=f[2];D[j+2]=f[0];D[j+3]=f[3];
+ busy=Math.max(busy,f[1]+f[2]*3.5);dirtyD=true}
+const rowOf=(p,i,r)=>r>=0?p.y+r:rows+i*OV+OV+r;
+function shift(p,pi,n){ // scroll cells with their animation state, keeping rows that just left for the smooth offset
+ const w=p.w*4,B=RT*cols*4,at=r=>(rowOf(p,pi,r)*cols+p.x)*4;
+ const mv=r=>{const d=at(r),s=r+n;if(s>=-OV&&s<p.h){const a=at(s);D.copyWithin(d,a,a+w);D.copyWithin(d+B,a+B,a+B+w)}else{D.fill(0,d,d+w);D.fill(0,d+B,d+B+w)}};
+ if(n>0)for(let r=-OV;r<p.h;r++)mv(r);else for(let r=p.h-1;r>=-OV;r--)mv(r);dirtyD=true}
+
+/* ---------- sessions, panes, tabs ---------- */
+const PROMPT=[['~/code',5],[' ▸ ',2]];
+const promptOf=s=>s.ask?s.ask.q:PROMPT;
+const mk=()=>({lines:[],drop:0,inp:'',ci:0,hist:[],hi:0,run:null,view:0,top:null,sp:0,rr:0,foc:1,clr:-9,err:-9,errK:0,hx:0,hy:0,tx:0,ty:0,snap:true,fx:null});
+let tabs=[],ti=0,focus=[0,0]; // focus: centre of the active cursor, where a zoom starts
+const tab=()=>tabs[ti],cur=()=>tab().act;
+const leaves=n=>n.d?[...leaves(n.a),...leaves(n.b)]:[n];
+let panes=[],seps=[];
+function layout(){panes=[];seps=[];(function go(n,x,y,w,h){
+  if(!n.d){panes.push({s:n,x,y,w,h});return}
+  if(n.d==='h'){const a=w-1>>1;go(n.a,x,y,a,h);seps.push([x+a,y,1,h]);go(n.b,x+a+1,y,w-a-1,h)}
+  else{const a=h-1>>1;go(n.a,x,y,w,a);seps.push([x,y+a,w,1]);go(n.b,x,y+a+1,w,h-a-1)}
+ })(tab().root,0,0,cols,rows)}
+function wrap(l,w){if(l.w===w)return l.r;const r=[[]];for(const[t,c]of l.t)for(const k of t){if(r[r.length-1].length>=w)r.push([]);r[r.length-1].push([gid(k),c])}l.w=w;l.r=r;return r}
+function compose(p,i,fx,force){
+ const s=p.s,out=[];for(const l of s.lines)for(const r of wrap(l,p.w))out.push(r);
+ const pr=s.run&&!s.ask?null:{t:[...promptOf(s),[s.inp+' ',3]]};if(pr)for(const r of wrap(pr,p.w))out.push(r);
+ const n=out.length;s.max=Math.max(0,n-p.h);s.view=Math.min(s.view,s.max);const top=Math.max(0,n-p.h-s.view),abs=top+s.drop;
+ if(!force&&s.top!==null&&abs!==s.top){const d=abs-s.top;if(Math.abs(d)<p.h){shift(p,i,d);if(S.scroll){const o=s.sp;s.sp=Math.max(-OV*ch,Math.min(OV*ch,o+d*ch));s.rr+=Math.round((s.sp-o)/ch)}}}
+ s.top=abs;
+ for(let y=0;y<p.h;y++){const r=out[top+y];for(let x=0;x<p.w;x++){const c=r&&r[x];put(p.x+x,p.y+y,c?c[0]:0,c?c[1]:0,fx,force,y,p.h)}}
+ // caret
+ const L=pr?promptOf(s).reduce((a,q)=>a+q[0].length,0)+s.ci:0,base=pr?n-wrap(pr,p.w).length:n;
+ s.hx=(p.x+L%p.w)*cw;const cy=base+Math.floor(L/p.w)-top;s.hy=(p.y+Math.min(cy,p.h-1))*ch;s.vis=cy<=p.h-1||!!s.run?1:0;
+ if(s.snap){s.tx=s.ax=s.hx;s.ty=s.ay=s.hy;s.snap=false}
+ s.fx=null}
+function relayout(fx,only,fxNew){ // full redraw; `only` = pane that gets fxNew across its whole area
+ D.fill(0,cols*rows*4,cols*(rows+4*OV)*4);layout();keysFx=[];zones=[];
+ for(const s of leaves(tab().root)){s.top=null;s.sp=0}
+ panes.forEach((p,i)=>p.s===only?compose(p,i,fxNew,true):compose(p,i,fx,!only&&fx!==FX.morph));
+ for(const[x,y,w,h]of seps)for(let a=0;a<w;a++)for(let b=0;b<h;b++){const m=S.split/1000;put(x+a,y+b,gid(w>1||h===1?'─':'│'),1,()=>m?[1,T+Math.abs((w>1?a/w:b/h)-.5)*m,.09,1]:FX.cut(),!only)}
+ drawTabs()}
+const mark=(s,fx)=>{if(s.fx!==FX.out)s.fx=fx};
+function drawTabs(){const e=$('tabs');e.replaceChildren(...tabs.map((t,i)=>{const b=document.createElement('button');b.role='tab';b.ariaSelected=String(i===ti);b.textContent=t.name;const g=agents.find(a=>a.tab===t);if(g){b.dataset.st=g.state;b.ariaLabel=t.name+', '+g.label}b.title='⌥'+(i+1);b.onclick=()=>{go(i);kb.focus()};return b}));e.children[ti]?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function swap(back,from){const w=agents.find(a=>a.tab===(back?from:tab())&&a.box),src=focus; // cross to whatever tab is current now
+ for(const s of leaves(tab().root))s.snap=true;trans.k=0;
+ if(S.tab&&S.tabStyle===1){trans={k:1,t0:T,dur:S.tab/1000,f:src,h:[cw,ch]};busy=Math.max(busy,T+S.tab/1000+.05);relayout(FX.cut);
+  if(back){trans.k=2;trans.f=[cur().hx+cw/2,cur().hy+ch/2]}
+  if(w){trans.a=w;trans.h=[w.box[2]*cw,w.box[3]*ch];trans.f=[w.box[0]*cw+trans.h[0]/2,w.box[1]*ch+trans.h[1]/2]}}
+ else relayout(S.tabStyle===2?scatter(S.tab):wipe(S.tab))}
+function go(i,back=i<ti){wake();if(i===ti||!tabs[i])return;const from=tab();ti=i;swap(back,from)}
+const step=d=>go((ti+d+tabs.length)%tabs.length,d<0);
+function newTab(){wake();const s=mk();tabs.push({name:'shell '+(tabs.length+1),root:s,act:s});ti=tabs.length-1;swap()}
+function split(){wake();const p=panes.find(p=>p.s===cur()),wide=p.w*cw>p.h*ch*1.1;
+ if(panes.length>3||(wide?p.w<24:p.h<8)){fail(cur());return}
+ const s=mk(),t=tab(),n={d:wide?'h':'v',a:p.s,b:s},rep=q=>q===p.s?n:q.d?{...q,a:rep(q.a),b:rep(q.b)}:q;
+ trans.k=0;t.root=rep(t.root);t.act=s;s.foc=0;relayout(FX.morph,s,wipe(S.split))}
+function close(){wake();const t=tab(),s=t.act;s.run?.stop();
+ if(!t.root.d){if(tabs.length<2){clear(s);return}agents=agents.filter(a=>a.s!==s);tabs.splice(ti,1);ti=Math.max(0,ti-1);swap(true);return}
+ agents=agents.filter(a=>a.s!==s);const rm=q=>!q.d?q:q.a===s?q.b:q.b===s?q.a:{...q,a:rm(q.a),b:rm(q.b)};trans.k=0;t.root=rm(t.root);t.act=leaves(t.root)[0];relayout(FX.morph)}
+function clear(s){wake();s.lines=[];s.drop=0;s.view=0;const i=panes.findIndex(p=>p.s===s);s.top=null;s.sp=0;if(i<0)return;
+ if(S.clear){s.clr=T;busy=Math.max(busy,T+S.clear/1000+.05)}compose(panes[i],i,S.clear?FX.fresh:FX.cut,true)}
+function fail(s){s.bad=true;if(S.err){s.err=T;busy=Math.max(busy,T+.5)}}
+
+/* ---------- agent mode ---------- */
+// @agent [--name x] command   State comes from the process itself: output = working, silence = thinking,
+// a prompt = needs you, exit code = finished or failed. A command may also say() something more exact.
+let agents=[];
+const LABEL={work:'working',think:'thinking',wait:'needs you',done:'finished',error:'failed'};
+// The robot is a flat drawing: # shell, . inside of the head, @ lit (eyes, mouth, antenna)
+const EYES={dot:['','@@@  @@@',''],l:['','@@@  @@@ ',''],r:['',' @@@  @@@',''],big:['@@@  @@@','@@@  @@@','@@@  @@@'],happy:[' @    @ ','@ @  @ @',''],x:['@ @  @ @',' @    @ ','@ @  @ @'],shut:['','','']};
+const MOUTH={think:t=>'@@@@'.slice(0,1+(t/.5|0)%4).padEnd(4),work:t=>(t/.18|0)%2?'@ @ ':' @ @',wait:()=>' @@ ',done:()=>'@@@@@@',error:()=>'@@@@'};
+const mid=(q,w)=>{const l=(w-q.length)>>1;return' '.repeat(l)+q.padEnd(w-l)};
+function robot(st,t){
+ const blink=t%3.7<.15&&(st==='think'||st==='work'),e=EYES[blink?'shut':{think:(t/1.6|0)%2?'l':'r',work:'dot',wait:'big',done:'happy',error:'x'}[st]],m=MOUTH[st](t);
+ const lamp=st==='wait'?t%.8<.4:st==='work'?t%.36<.18:true,wall=(q,ear)=>(ear?'##':'  ')+'##'+mid(q,10).replace(/ /g,'.')+'##'+(ear?'##':'  ');
+ return[mid(lamp?'@@':'##',18),'  '+'#'.repeat(14)+'  ',wall(e[0]),wall(e[1],1),wall(e[2],1),wall(m),'  '+'#'.repeat(14)+'  ']}
+function startAgent(s,name){agents=agents.filter(a=>a.s!==s);const t=tabs.find(t=>leaves(t.root).includes(s));
+ const a={s,tab:t,name:name.slice(0,12),state:'think',label:LABEL.think,said:'',out:0,t0:performance.now(),t1:0,open:0,rt:Math.random()*50,alert:0,red:0,flash:0,ph:Math.random()*9,box:null,txt:''};
+ if(agents.length>2)agents.splice(Math.max(0,agents.findIndex(q=>q.t1)),1);agents.push(a);if(t)t.name=a.name;drawTabs();return a}
+function endAgent(a,ok){a.t1=performance.now();a.said='';a.end=ok?'done':'error';a.flash=1}
+function stepAgents(now,dt){
+ const n=agents.length,full=agents.find(a=>a.s.ask)||agents.findLast(a=>!a.t1)||agents[n-1];                       // if every face doesn't fit, one stays and the others fold to a label
+ const W=Math.min(AGW,cols),all=n*AGH<=rows;let y=0;
+ for(const a of agents){
+  const st=a.t1?a.end:a.s.ask?'wait':now-a.out<900?'work':'think';
+  if(st!==a.state){a.state=st;drawn=false;if(st==='wait')a.flash=1}
+  const lb=(!a.t1&&st!=='wait'&&a.said)||LABEL[st];if(lb!==a.label||!drawn){a.label=lb;drawn=true;drawTabs()}
+  const q={think:[.55,0],work:[2.4,0],wait:[.2,1],done:[.35,.2],error:[.1,0]}[st];
+  a.sp=ease(a.sp||0,q[0],.3,dt);a.rt+=a.sp*dt;a.alert=ease(a.alert,q[1],.2,dt);
+  a.red=ease(a.red,st==='error'?.85:0,.15,dt);a.flash=ease(a.flash,0,.5,dt);
+  a.gone=a.t1&&tab()===a.tab&&now-Math.max(a.t1,a.seen||(a.seen=now))>6000;           // leaves once you have seen the result
+  if(tab()!==a.tab)a.seen=0;
+  a.open=S.split?Math.max(0,Math.min(1,a.open+dt*(a.gone?-2.6:2.2))):a.gone?0:1;
+  const H=(all||a===full)&&rows>=AGH+4*(n-1)?AGH:4;a.box=y+H<=rows?[cols-W,y,W,H]:null;y+=H}
+ agents=agents.filter(a=>!(a.gone&&a.open<=0));
+ agents.slice(0,3).forEach((a,i)=>{const s=Math.floor(((a.t1||now)-a.t0)/1000),el=s<60?s+'s':(s/60|0)+'m'+String(s%60).padStart(2,'0');
+  const H=a.box?a.box[3]:4,bot=H===AGH?robot(a.state,T+a.ph):[],k=[a.name,el,a.label,i,W,H,cols,rows,...bot].join();if(k===a.txt&&!wiped)return;a.txt=k;
+  const bar='─'.repeat(W-2),row=y=>y===0?'┌'+bar+'┐':y===H-1?'└'+bar+'┘':y===H-3?'│ '+a.name.padEnd(W-4-el.length)+el+' │':y===H-2?'│ '+a.label.slice(0,W-4).padEnd(W-3)+'│':'│'+' '.repeat(W-2)+'│';
+  for(let y=0;y<AGH;y++){const q=y<H?row(y):'';for(let x=0;x<Math.min(cols,AGW);x++){const e=x===0||x===W-1||y===0||y===H-1,b=(bot[y-1]||'')[x-((W-18)>>1)]||' ';
+   if(!e&&b!==' '){put(x,rows+4*OV+i*AGH+y,KS,b==='.'?1:b==='@'?3:a.state==='error'?4:0,FX.type,false,0,1);continue}
+   put(x,rows+4*OV+i*AGH+y,gid(q[x]||' '),e?0:y===H-2?{wait:3,error:4,done:2}[a.state]||0:x>=W-2-el.length?1:3,y===H-2?FX.out:FX.type,false,0,1)}}});wiped=false}
+let drawn=false,wiped=false;
+const hitAgent=e=>{const b=scr.getBoundingClientRect(),x=((e.clientX-b.left)*dpr-ox)/cw,y=((e.clientY-b.top)*dpr-oy)/ch;return agents.find(a=>a.box&&x>=a.box[0]&&x<a.box[0]+a.box[2]&&y>=a.box[1]&&y<a.box[1]+a.box[3])};
+function visit(a){if(!a)return;a.tab.act=a.s;const i=tabs.indexOf(a.tab);if(i!==ti)go(i,false)}
+
+/* ---------- simulated shell ---------- */
+let energy=0;
+function print(s,...segs){s.lines.push({t:segs.length?segs.map(q=>Array.isArray(q)?q:[q,0]):[['',0]]});energy=Math.min(1,energy+.035);
+ if(s.lines.length>1200){const w=panes.find(p=>p.s===s)?.w||80;for(const l of s.lines.splice(0,300))s.drop+=wrap(l,w).length}
+ s.nout=(s.nout||0)+1;mark(s,FX.out);const g=agents.find(a=>a.s===s);if(g)g.out=performance.now()}
+const HELP=[['ls, cat notes.md','read something'],['build','a job with progress and heavier rain'],['logs','a live stream, Ctrl+C stops it'],['flood','5,000 lines as fast as possible'],['@agent --name scout claude "fix the tests"',''],['','run any command with a live avatar'],['oops','a failing command'],['clear','let the text fall'],['exit','close this pane']];
+const CMD={
+ help(s){print(s,['Commands',2]);for(const[a,b]of HELP)print(s,['  '+a.padEnd(18),3],[b,0]);print(s);print(s,['Keys',2]);print(s,['  Alt+T'.padEnd(20),3],'new tab');print(s,['  Alt+D'.padEnd(20),3],'split pane');print(s,['  Alt+W'.padEnd(20),3],'close pane');print(s,['  Alt+1 to 9'.padEnd(20),3],'switch tab');print(s,['  Alt+[ and Alt+]'.padEnd(20),3],'previous, next tab');print(s,['  Alt+A'.padEnd(20),3],'jump to the agent that needs you');print(s,['  Alt+arrows'.padEnd(20),3],'move between panes')},
+ ls(s){print(s,['src/',5],'    ',['shaders/',5],'    ',['fonts/',5]);print(s,'notes.md    build.zig    LICENSE')},
+ cat(s,a){if(a[0]!=='notes.md'){print(s,['cat: '+(a[0]||'missing file')+': no such file',4]);return fail(s)}
+  for(const l of ['# Motion rules','','1. Input always wins. A keystroke is on screen in the next frame.','2. Effects start from what is on screen, so they can be interrupted.','3. Heavy output skips the decode and just scrolls.','4. When nothing moves, nothing is drawn.'])print(s,[l,l[0]==='#'?2:0])},
+ echo(s,a){print(s,a.join(' '))},date(s){print(s,new Date().toString())},clear(s){clear(s)},exit(){close()},
+ async claude(s,a,w){const say=t=>{const g=agents.find(q=>q.s===s);if(g)g.said=t},L=(m,...q)=>print(s,[m+' ',2],...q);
+  print(s,['Coding agent',2],[', simulated session',1]);print(s,['Task: ',1],[a.join(' ').replace(/["`]/g,'')||'look around the project',3]);print(s);
+  say('thinking');await w(2600);
+  for(const f of['src/pane/tree.zig','src/pane/tabs.zig','src/render/rain.zig','test/pane_test.zig']){say('reading code');L('→',['read  ',5],[f,0]);await w(420+Math.random()*500)}
+  say('thinking');await w(2400);L('·','The split test fails because the divider column is counted twice.');await w(1600);
+  say('editing tree.zig');L('→',['edit  ',5],['src/pane/tree.zig',0]);
+  for(const[x,c]of[['-  const left = width / 2;',4],['-  const right = width - left;',4],['+  const left = (width - divider) / 2;',2],['+  const right = width - left - divider;',2]]){await w(380);print(s,['    '+x,c])}
+  await w(900);say('');const ok=await w.ask([['Run the test suite? ',3],['y/n ',1]]);
+  if(!/^y/i.test(ok)){L('·','Skipped. The edit is ready for you to review.');return}
+  say('running tests');for(let i=1;i<=14;i++){L('✓',['pane test '+String(i).padStart(2),0],['  '+(Math.random()*30+4|0)+'ms',1]);await w(170+Math.random()*260)}
+  say('thinking');await w(1500);L('●','All 14 tests pass. Divider width is now counted once.')},
+ oops(s){print(s,['error: ',4],'cannot open /dev/construct');print(s,['  → ',4],['permission denied',1]);fail(s)},
+ async build(s,a,w){const f=['vt/parser','vt/screen','font/atlas','font/shaper','render/cells','render/rain','render/bloom','input/keys','pane/tree','pane/tabs','app/window','app/main'];
+  for(let i=0;i<f.length;i++){await w(120+Math.random()*170);const n=Math.round((i+1)/f.length*20);print(s,['✓ ',2],[f[i].padEnd(16),0],['█'.repeat(n),0],['░'.repeat(20-n),1],[String(Math.round((i+1)/f.length*100)).padStart(4)+'%',3])}
+  await w(200);print(s,['Build finished',2],[', 12 modules',0])},
+ async logs(s,a,w){const v=['GET ','GET ','POST','PUT '],u=['/api/session','/api/panes','/health','/api/glyphs','/static/font.woff2'];for(;;){await w(50+Math.random()*190);const bad=Math.random()<.06;print(s,[new Date().toTimeString().slice(0,8)+' ',1],[v[Math.random()*4|0]+' ',5],[u[Math.random()*5|0].padEnd(20),0],[bad?'500':'200',bad?4:2],[' '+(Math.random()*40+2|0)+'ms',1])}},
+ async flood(s,a,w){const t=performance.now();for(let i=1;i<=5000;i++){print(s,[String(i).padStart(5)+' ',1],(i*2654435761>>>0).toString(16).padStart(8,'0').repeat(4));if(i%100===0)await w(0)}print(s,['5,000 lines in '+Math.round(performance.now()-t)+' ms',2])},
+};
+// falling light left by keystrokes: x, y, birth, pane
+let keysFx=[];
+function drip(p,i,x,y,late=0){if(!S.drip)return;keysFx.push([Math.max(p.x,x),y+p.s.rr,T+late,i]);if(keysFx.length>12)keysFx.shift();busy=Math.max(busy,T+late+1.6)}
+function exec(s){const c=s.inp.trim();
+ {const i=panes.findIndex(p=>p.s===s),p=panes[i],n=s.inp.length;if(p&&s.vis)for(let k=0;k<Math.min(9,n);k++)drip(p,i,Math.round(s.hx/cw)-1-Math.floor(k*n/Math.min(9,n)),Math.round(s.hy/ch),k*.018)}const ask=s.ask;s.lines.push({t:[...promptOf(s),[s.inp,3]]});s.ask=null;s.inp='';s.ci=0;s.view=0;mark(s,FX.out);if(ask){ask.y(c);return}if(!c)return;s.hist.push(c);s.hi=s.hist.length;
+ launch(s,c)}
+function launch(s,c){
+ let g=null;s.bad=false;
+ if(/^@agent(\s|$)/.test(c)){let q=c.slice(6).trim(),nm='';
+  const m=q.match(/^--name(?:=|\s+)(`[^`]*`|"[^"]*"|\S+)\s*/);if(m){q=q.slice(m[0].length);nm=m[1].replace(/["`]/g,'');if(!q){q=nm;nm=''}}   // --name `cmd` alone: the command names itself
+  c=q.replace(/^`([^`]*)`$/,'$1').trim();if(!c){print(s,['usage: ',1],'@agent [--name NAME] command');return}
+  if(!/^\w/.test(c)){print(s,['@agent: not a command: '+c,4]);fail(s);return}
+  g=startAgent(s,nm||c.split(/\s+/)[0])}
+ const[n,...a]=c.split(/\s+/),f=Object.hasOwn(CMD,n)&&CMD[n];if(!f){print(s,[n+': command not found',4]);fail(s);if(g)endAgent(g,false);return}
+ let dead=false,rej;const run={stop(){dead=true;s.ask=null;s.bad=true;rej?.()}};
+ const w=ms=>new Promise((y,x)=>{rej=x;setTimeout(()=>dead?x():y(),ms/speed)});
+ w.ask=q=>new Promise((y,x)=>{rej=x;s.ask={q,y};s.inp='';s.ci=0;s.nout=(s.nout||0)+1;mark(s,FX.out)});
+ const r=f(s,a,w);if(r?.then){s.run=run;r.catch(()=>{}).finally(()=>{s.run=null;s.ask=null;mark(s,FX.out);if(g)endAgent(g,!s.bad)})}else if(g)endAgent(g,!s.bad)}
+const text=(s,t)=>{for(const k of t){if(k==='\n'){exec(s);continue}if(s.run&&!s.ask)continue;s.inp=s.inp.slice(0,s.ci)+k+s.inp.slice(s.ci);s.ci++;s.emit=1;mark(s,FX.type)}s.view=0};
+
+/* ---------- input ---------- */
+let lastKey=0,keyAt=0,idle=0,idleOn=false;
+function wake(){lastKey=performance.now();idleOn=false}
+kb.addEventListener('input',e=>{if(e.isComposing)return;wake();text(cur(),kb.value.replace(/\r/g,''));kb.value=''});
+kb.addEventListener('compositionend',()=>{text(cur(),kb.value);kb.value=''});
+kb.addEventListener('keydown',e=>{
+ if(e.isComposing)return;keyAt=e.timeStamp;wake();const s=cur(),k=e.key;let hit=true;
+ if(e.altKey&&!e.ctrlKey&&!e.metaKey){const c=e.code;
+  if(c==='KeyT')newTab();else if(c==='KeyD')split();else if(c==='KeyW')close();else if(c==='KeyA')visit(agents.find(a=>a.state==='wait'&&a.tab!==tab())||agents.find(a=>a.tab!==tab()));else if(c==='BracketLeft')step(-1);else if(c==='BracketRight')step(1);else if(/^Digit[1-9]$/.test(c))go(+c[5]-1);
+  else if(c.startsWith('Arrow')){const q=leaves(tab().root),i=q.indexOf(s),d=/Right|Down/.test(c)?1:-1;tab().act=q[(i+d+q.length)%q.length];busy=Math.max(busy,T+.4)}else hit=false}
+ else if((e.ctrlKey&&k==='l')||(e.metaKey&&k==='k'))clear(s);
+ else if(e.ctrlKey&&k==='c'){if(s.run){s.run.stop();print(s,['^C',1])}else{s.lines.push({t:[...PROMPT,[s.inp+'^C',1]]});s.inp='';s.ci=0;mark(s,FX.type)}}
+ else if(e.ctrlKey||e.metaKey)hit=false;
+ else if(k==='PageUp'||k==='PageDown')wheel(s,k==='PageUp'?10:-10);
+ else if(k==='Escape')kb.blur();
+ else if(s.run&&!s.ask)hit=k.length>1&&k!=='Tab';
+ else if(k==='Enter')exec(s);
+ else if(k==='Backspace'){if(s.ci){s.inp=s.inp.slice(0,s.ci-1)+s.inp.slice(s.ci);s.ci--;s.emit=2;mark(s,FX.type)}}
+ else if(k==='ArrowLeft'||k==='ArrowRight'){s.ci=Math.max(0,Math.min(s.inp.length,s.ci+(k==='ArrowLeft'?-1:1)));mark(s,FX.type)}
+ else if(k==='Home'||k==='End'){s.ci=k==='Home'?0:s.inp.length;mark(s,FX.type)}
+ else if(k==='ArrowUp'||k==='ArrowDown'){s.hi=Math.max(0,Math.min(s.hist.length,s.hi+(k==='ArrowUp'?-1:1)));s.inp=s.hist[s.hi]||'';s.ci=s.inp.length;mark(s,FX.type)}
+ else if(k==='Tab'&&s.inp&&!e.shiftKey){const m=Object.keys(CMD).find(c=>c.startsWith(s.inp));if(m){s.inp=m;s.ci=m.length;mark(s,FX.type)}}
+ else hit=false;
+ if(hit)e.preventDefault()});
+function wheel(s,n){const v=Math.max(0,Math.min(s.max||0,s.view+n));if(v!==s.view){s.view=v;s.fx=s.fx||FX.cut}}
+const hitPane=e=>{const b=scr.getBoundingClientRect(),x=((e.clientX-b.left)*dpr-ox)/cw,y=((e.clientY-b.top)*dpr-oy)/ch;return panes.find(p=>x>=p.x&&x<p.x+p.w&&y>=p.y&&y<p.y+p.h)};
+scr.addEventListener('pointermove',e=>{scr.style.cursor=hitAgent(e)?'pointer':''});
+scr.addEventListener('pointerdown',e=>{e.preventDefault();wake();const g=hitAgent(e);if(g){visit(g);kb.focus();return}const p=hitPane(e);if(p&&tab().act!==p.s){tab().act=p.s;busy=Math.max(busy,T+.4)}kb.focus()});
+let wacc=0;scr.addEventListener('wheel',e=>{e.preventDefault();wake();const p=hitPane(e);if(!p)return;wacc-=e.deltaMode?e.deltaY*20:e.deltaY;const n=Math.trunc(wacc/(ch/dpr));if(n){wacc-=n*ch/dpr;wheel(p.s,n)}},{passive:false});
+
+/* ---------- lab panel ---------- */
+const later=ms=>new Promise(r=>setTimeout(r,ms/speed));let demo=0;
+async function ghost(str,enter){wake();const me=++demo,s=cur();if(s.run){s.run.stop();await later(60)}s.inp='';s.ci=0;for(const k of str){if(me!==demo)return;text(s,k);await later(45+Math.random()*60)}if(enter&&me===demo){await later(120);exec(s)}}
+const PLAY={
+ boot(){wake();boot()},type(){ghost('follow the cursor as it moves')},out(){ghost('build',1)},
+ tab(){tabs.length<2?newTab():go((ti+1)%tabs.length)},split(){if(panes.length>1)close();else split()},
+ async clear(){const s=cur();s.run?.stop();if(s.lines.length<8){await later(40);CMD.help(s);await later(700+S.decode+S.stagger*40)}clear(s)},
+ async agent(){if(cur().run)newTab();await ghost('@agent --name scout claude "fix the tests"',1)},
+ err(){ghost('oops',1)},idle(){lastKey=-1e9;idleOn=!idleOn},
+};
+const fmt=(v,u)=>u==='s'?(v?v+' s':'off'):v+(u==='%'?'%':' '+u);
+$('moments').innerHTML=MOMENTS.map(([n,p,cs])=>`<section class="m"><header><b>${n}</b>${p?`<button data-play="${p}">Play</button>`:''}</header>${cs.map(c=>Array.isArray(c[2])?`<label for="c-${c[0]}">${c[1]}<select id="c-${c[0]}">${c[2].map((o,i)=>`<option value="${i}">${o}</option>`).join('')}</select></label>`:`<label for="c-${c[0]}">${c[1]}<input type="range" id="c-${c[0]}" min="${c[2]}" max="${c[3]}" step="${c[4]}"><output id="o-${c[0]}"></output></label>`).join('')}</section>`).join('');
+$('presets').innerHTML=Object.keys(PRESETS).map(k=>`<button data-p="${k}">${k}</button>`).join('');
+$('speeds').innerHTML=[1,.5,.25,.1].map(k=>`<button data-s="${k}">${k+'x'}</button>`).join('');
+function sync(){for(const[,,cs]of MOMENTS)for(const c of cs){$('c-'+c[0]).value=S[c[0]];const o=$('o-'+c[0]);if(o)o.textContent=fmt(S[c[0]],c[5])}
+ for(const b of $('presets').children)b.ariaPressed=String(b.dataset.p===preset);for(const b of $('speeds').children)b.ariaPressed=String(+b.dataset.s===speed);save();busy=Math.max(busy,T+.1)}
+$('moments').addEventListener('input',e=>{S[e.target.id.slice(2)]=+e.target.value;preset='';sync()});
+$('moments').addEventListener('click',e=>{const p=e.target.dataset.play;if(p){PLAY[p]();if(innerWidth>640)kb.focus()}});
+$('presets').onclick=e=>{const p=e.target.dataset.p;if(p){preset=p;S={...PRESETS[p]};wake();sync()}};
+$('speeds').onclick=e=>{const p=e.target.dataset.s;if(p){speed=+p;sync()}};
+$('bNew').onclick=()=>{newTab();kb.focus()};$('bSplit').onclick=()=>{split();kb.focus()};
+$('bPanel').onclick=e=>{const h=document.body.classList.toggle('solo');e.target.textContent=h?'Show lab':'Hide lab';e.target.ariaExpanded=String(!h);kb.focus()};
+$('copy').onclick=async()=>{const t=JSON.stringify({preset:preset||'custom',...S,tabStyle:MOMENTS[3][2][0][2][S.tabStyle]},null,1);try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy settings',1400)}catch(e){const d=$('dump');d.hidden=false;d.value=t;d.select()}};
+
+/* ---------- frame loop ---------- */
+// Zones: a random block of cells inside a pane, for a couple of seconds. The border blinks 4 to 5 times a second.
+let zones=[],nextZone=1.5;
+function stepZones(on){zones=zones.filter(z=>T-z.t<z.life);if(!on||!S.zone){nextZone=T+1;return}
+ if(T<nextZone||zones.length>1)return;nextZone=T+(13-10.8*S.zone/100)*(.6+Math.random()*.8);
+ const p=panes[Math.random()*panes.length|0],w=Math.min(p.w-4,8+Math.random()*16|0),h=Math.min(p.h-2,3+Math.random()*5|0);if(w<4||h<2)return;
+ const z={x:p.x+2+(Math.random()*(p.w-w-3)|0),y:p.y+1+(Math.random()*(p.h-h-1)|0),w,h,t:T,life:2.2+Math.random()*1.6};
+ if(!zones.some(q=>z.x<q.x+q.w+5&&q.x<z.x+z.w+5&&z.y<q.y+q.h+3&&q.y<z.y+z.h+3))zones.push(z)}
+let prevT=0,lastDraw=0,fN=0,fMs=0,fAt=0,kMs=0;
+const ease=(v,to,tau,dt)=>tau>0?to+(v-to)*Math.exp(-dt/tau):to;
+function frame(now){
+ requestAnimationFrame(frame);const real=Math.min(.05,(now-prevT)/1000||0),dt=real*speed;prevT=now;T+=dt;
+ const c0=performance.now();let move=T<busy;
+ panes.forEach((p,i)=>{const s=p.s;if(s.fx||s.nout){const heavy=(s.nout||0)>12;compose(p,i,heavy?FX.cut:s.fx||FX.cut);if(heavy)s.sp=0;if(s.emit){drip(p,i,Math.round(s.hx/cw)-(s.emit===1?1:0),Math.round(s.hy/ch));s.emit=0}s.nout=0;move=true}
+  s.sp=ease(s.sp,0,S.scroll/2500,dt);if(Math.abs(s.sp)<.3)s.sp=0;
+  s.ax=ease(s.ax,s.hx,S.glide/7000,dt);s.ay=ease(s.ay,s.hy,S.glide/7000,dt);s.tx=ease(s.tx,s.hx,S.glide/2200,dt);s.ty=ease(s.ty,s.hy,S.glide/2200,dt);
+  s.foc=ease(s.foc,s===cur()?1:.5,S.split?.09:0,dt);
+  if(s.sp||Math.abs(s.tx-s.hx)+Math.abs(s.ty-s.hy)>.5||Math.abs(s.foc-(s===cur()?1:.5))>.01)move=true});
+ if(S.idle&&now-lastKey>S.idle*1000)idleOn=true;
+ stepAgents(now,dt);if(agents.some(a=>a.open<1||a.gone||a.flash>.02))move=true;
+ const it=idleOn?1:0;idle=ease(idle,it,it?.8:.07,dt);if(Math.abs(idle-it)<.004)idle=it;else move=true;
+ energy*=Math.exp(-dt/1.1);if(energy<.01)energy=0;const re=energy*S.react/100;RTm+=dt*(1+re*1.8+idle*.3);
+ const rain=Math.min(1,S.rain/100+re*.4*Math.min(1,S.rain/10+.2));if(re)move=true;
+ if(!move&&!dirtyD){if(!rain&&!idle&&!agents.length){stat(now);return}if(now-lastDraw<30){stat(now);return}} // ambient rain runs at 30 fps, stillness costs nothing
+ lastDraw=now;
+ if(S.rglow&&(rain||idle)){gl.useProgram(pL);gl.bindFramebuffer(gl.FRAMEBUFFER,glo.f);gl.viewport(0,0,cols,rows*2);const u=(n,v)=>gl.uniform1f(uL_[n],v); // one texel per half character
+  u('uT',T);u('uRT',RTm);u('uDn',.18+.62*Math.min(1,Math.max(rain,idle)));u('uAsp',cw/ch);gl.uniform1i(uL_.uNP,panes.length);gl.uniform4fv(uL_.uP,panes.flatMap(p=>[p.x,p.y,p.w,p.h]));gl.uniform1fv(uL_.uRR,panes.map(p=>p.s.rr));gl.drawArrays(gl.TRIANGLES,0,3)}
+ gl.bindTexture(gl.TEXTURE_2D,dataT);if(dirtyD){gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,cols,RT*2,gl.RGBA,gl.FLOAT,D);dirtyD=false}
+ const g=S.glow/100;gl.useProgram(pM);gl.bindFramebuffer(gl.FRAMEBUFFER,g?fbo[0].f:null);gl.viewport(0,0,cv.width,cv.height);
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas);gl.activeTexture(gl.TEXTURE0);
+ const f=(n,...v)=>uM[n]&&gl['uniform'+v.length+'f'](uM[n],...v);gl.uniform1i(uM.uD,0);gl.uniform1i(uM.uA,1);gl.uniform1i(uM.uL,2);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,glo.t);gl.activeTexture(gl.TEXTURE0);
+ f('uRes',cv.width,cv.height);f('uCell',cw,ch);f('uOrg',ox,oy);f('uGrid',cols,rows);f('uAS',AW,AH);f('uT',T);f('uRT',RTm);f('uRain',rain);f('uIdle',idle);
+ const k=trans.k?(T-trans.t0)/trans.dur:2;if(k>=1)trans.k=0;f('uTr',trans.k,k,...(trans.f||[0,0]));focus=[cur().hx+cw/2,cur().hy+ch/2];f('uDpr',dpr);f('uZH',...(trans.h||[cw,ch]));
+ const GW=[],GS=[],GX=[];for(let i=0;i<3;i++){const a=agents[i];if(!a||!a.box){GW.push(0,0,0,0);GS.push(0,0,0,0);GX.push(0,0,0,0);continue}
+  GW.push(...a.box);GS.push(a.rt,0,0,a.alert);GX.push(a.open,a.red,a.flash,trans.k&&trans.a===a?Math.abs(2*k-1)**3:1)}
+ gl.uniform4fv(uM.uGW,GW);gl.uniform4fv(uM.uGS,GS);gl.uniform4fv(uM.uGX,GX);
+ gl.uniform1i(uM.uNP,panes.length);const P=[],Q=[],C=[],E=[];
+ for(const{s,x,y,w,h}of panes){const cl=S.clear?(T-s.clr)/(S.clear/1000):2;P.push(x,y,w,h);Q.push(s.sp,s.foc,cl<1?cl:-1,s.vis*(s===cur()?1:.35));C.push(s.tx,s.ty+s.sp,s.ax,s.ay+s.sp);E.push(Math.max(0,1-(T-s.err)/.42)**2*S.err/100)}
+ gl.uniform4fv(uM.uP,P);gl.uniform4fv(uM.uS,Q);gl.uniform4fv(uM.uCH,C);gl.uniform1fv(uM.uE,E);f('uDrip',S.drip/100);f('uRG',S.rglow/100);stepZones(rain>0||idle>0);
+ const Zn=[],Zt=[];for(let i=0;i<2;i++){const z=zones[i];if(!z){Zn.push(0,0,0,0);Zt.push(0,0);continue}const a=T-z.t,e=Math.min(1,a/.12,(z.life-a)/.35);Zn.push(z.x,z.y,z.w,z.h);Zt.push(Math.max(0,e),a%.22<.12?Math.max(0,e):0)}
+ gl.uniform4fv(uM.uZn,Zn);gl.uniform2fv(uM.uZt,Zt);gl.uniform1fv(uM.uRR,panes.map(p=>p.s.rr));f('uBind',S.bind/100);
+ keysFx=keysFx.filter(k=>T-k[2]<1.6);const K=[];for(let i=0;i<12;i++){const k=keysFx[i];K.push(...(k&&T>=k[2]?[k[0],k[1],T-k[2],k[3]]:[0,0,-1,0]))}gl.uniform4fv(uM.uK,K);gl.uniform3fv(uM.uPal,PAL);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ if(g){gl.useProgram(pB);gl.uniform1i(uB.uX,0);gl.uniform1i(uB.uY,1);
+  const pass=(m,src,dst,vx,vy)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.f:null);const w=dst?dst.w:cv.width,h=dst?dst.h:cv.height;gl.viewport(0,0,w,h);gl.bindTexture(gl.TEXTURE_2D,src.t);gl.uniform1f(uB.uM,m);gl.uniform2f(uB.uR,w,h);gl.uniform2f(uB.uV,vx,vy);gl.drawArrays(gl.TRIANGLES,0,3)};
+  const[a,b,c]=fbo;pass(0,a,b,2/a.w,2/a.h);pass(1,b,c,1/b.w,0);pass(1,c,b,0,1/b.h);pass(1,b,c,2/b.w,0);pass(1,c,b,0,2/b.h);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,b.t);gl.activeTexture(gl.TEXTURE0);gl.uniform1f(uB.uG,g*1.5);pass(2,a,null,0,0)}
+ const e=performance.now();fN++;fMs+=e-c0;if(keyAt){kMs=e-keyAt;keyAt=0}stat(now)}
+function stat(now){if(now-fAt<500)return;$('sF').textContent=fN?Math.round(fN*1000/(now-fAt)):'at rest';$('sC').textContent=fN?(fMs/fN).toFixed(1)+' ms':'0 ms';if(kMs)$('sK').textContent=Math.round(kMs)+' ms';fN=fMs=0;fAt=now}
+
+/* ---------- start ---------- */
+function boot(){wiped=true;for(const s of leaves(tab().root))s.snap=true;trans.k=0;D.fill(0);relayout(wipe(S.boot))}
+const a=mk(),b=mk();tabs=[{name:'shell 1',root:a,act:a},{name:'server',root:b,act:b}];
+a.lines.push({t:[['Matrix terminal ',2],['motion prototype',1]]},{t:[['',0]]},{t:[...PROMPT,['ls',3]]});CMD.ls(a);a.lines.push({t:[...PROMPT,['cat notes.md',3]]});CMD.cat(a,['notes.md']);a.lines.push({t:[['',0]]},{t:[['Type ',0],['help',3],[' for commands, or press Play on any moment.',0]]});
+b.lines.push({t:[...PROMPT,['serve --port 8080',3]]});for(let i=0;i<14;i++)b.lines.push({t:[['10:3'+(i/5|0)+':'+String(i*7%60).padStart(2,'0')+' ',1],['GET ',5],[['/api/session','/api/panes','/health'][i%3].padEnd(16),0],[i===9?'500':'200',i===9?4:2],[' '+(3+i*5%23)+'ms',1]]});
+a.fx=a.nout=0;energy=0;sync();
+if(gl){
+ const start=()=>{initGL();resize();wake();boot();requestAnimationFrame(t=>{prevT=fAt=t;frame(t)});
+  let rz=0;const ro=new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{if(Math.round(scr.clientWidth*dpr)===cv.width&&Math.round(scr.clientHeight*dpr)===cv.height)return;resize();wiped=true;for(const t of tabs)for(const s of leaves(t.root))s.snap=true;relayout(FX.cut)},60)});ro.observe(scr);
+  cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',()=>{initGL();resize();relayout(FX.cut)});if(innerWidth>640)kb.focus({preventScroll:true})};
+ Promise.race([document.fonts.load('16px "Lab Mono"'),new Promise(r=>setTimeout(r,1500))]).catch(()=>{}).then(start)}
+self.lab={get S(){return S},PLAY,run:c=>{const s=cur();s.inp=c;exec(s)}};
+}
+</script>
+</body>
+</html>
