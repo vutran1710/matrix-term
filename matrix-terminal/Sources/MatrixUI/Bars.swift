@@ -22,7 +22,6 @@ private final class BarButton: NSButton {
         ])
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 6
         layer?.backgroundColor = isSelected ? selected.cgColor : nil
         toolTip = help
         refusesFirstResponder = true  // typing always goes to the terminal
@@ -77,11 +76,11 @@ final class TabBar: NSView {
     }
 }
 
-final class FindBar: NSView, NSSearchFieldDelegate {
+final class FindBar: NSView, NSTextFieldDelegate {
     /// Called with the text and whether to walk back towards newer matches. Returns the text for the counter.
     var find: (String, Bool) async -> String = { _, _ in "" }
     var closed: () -> Void = {}
-    private let field = NSSearchField(), count = NSTextField(labelWithString: "")
+    private let field = NSTextField(), count = NSTextField(labelWithString: "")
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
@@ -89,10 +88,14 @@ final class FindBar: NSView, NSSearchFieldDelegate {
         layer?.backgroundColor = srgb(0x07130D).cgColor
         layer?.borderColor = srgb(0x1D5A38).cgColor
         layer?.borderWidth = 1
-        layer?.cornerRadius = 10
-        field.frame = NSRect(x: 14, y: 12, width: 316, height: 28)
+        field.frame = NSRect(x: 16, y: 15, width: 310, height: 21)
         field.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         field.focusRingType = .none
+        field.isBezeled = false  // the system's own field styles are all rounded
+        field.drawsBackground = false
+        field.textColor = ink
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
         field.placeholderString = "Find"
         field.delegate = self
         count.frame = NSRect(x: 336, y: 17, width: 92, height: 17)
