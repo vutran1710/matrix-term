@@ -78,6 +78,8 @@ public final class TerminalSession: @unchecked Sendable {
     /// The hold that already has a timeout running.
     private var deadlineHold = 0
     private var closed = false
+    private static let quiet = 2.0
+    private var willCompress = false
 
     // The mailbox.
     private let lock = NSLock()
@@ -146,8 +148,28 @@ public final class TerminalSession: @unchecked Sendable {
                 guard total >= 1024, reader != nil, poll(&next, 1, 1) > 0 else { break }
             }
         }
-        if total > 0 { lock.withLock { outputAt = ProcessInfo.processInfo.systemUptime } }
+        if total > 0 {
+            lock.withLock { outputAt = ProcessInfo.processInfo.systemUptime }
+            compressWhenQuiet()
+        }
         publish()
+    }
+
+    /// History can take 64 MB in every pane. Once the program has been quiet for a while it is compressed in
+    /// small steps, with room for input in between; new output starts the wait again.
+    private func compressWhenQuiet() {
+        guard !willCompress else { return }
+        willCompress = true
+        queue.asyncAfter(deadline: .now() + Self.quiet) { [weak self] in
+            guard let self else { return }
+            willCompress = false
+            if ProcessInfo.processInfo.systemUptime - lastOutput < Self.quiet { compressWhenQuiet() } else { compress() }
+        }
+    }
+
+    private func compress() {
+        guard !willCompress, terminal.compressHistory() else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(2)) { [weak self] in self?.compress() }
     }
 
     /// The number of bytes read, or nil when there is nothing more for now.

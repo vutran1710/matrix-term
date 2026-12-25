@@ -10,7 +10,9 @@ final class Pane {
     /// The cells of the window this pane covers.
     var area = CellRect(x: 0, y: 0, width: 0, height: 0)
 
-    /// The newest picture, with any text still being composed on top.
+    /// The newest picture as the session sent it.
+    var latest: Snapshot?
+    /// The same, with any text still being composed on top.
     private(set) var shown = Snapshot()
     private(set) var grid: CellGrid
     /// Grows with every change to the grid, so the renderer knows when to upload it again.

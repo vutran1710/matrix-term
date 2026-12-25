@@ -89,6 +89,14 @@ private func lines(_ s: Snapshot) -> [String] {
         #expect(lines(t.snapshot())[0] == "Tiếng")
     }
 
+    @Test func compressedHistoryReadsTheSame() {
+        let t = Terminal(size: GridSize(cols: 20, rows: 4))
+        t.write((1...20000).map { "line \($0)" }.joined(separator: "\r\n"))
+        while t.compressHistory() {}
+        _ = t.scroll(lines: -100_000, at: GridPoint(x: 0, y: 0), mods: 0)
+        #expect(lines(t.snapshot()) == ["line 1", "line 2", "line 3", "line 4"])
+    }
+
     @Test func heldScreenKeepsTheLastFinishedFrame() {
         let t = Terminal(size: GridSize(cols: 20, rows: 2))
         t.write("old\u{1b}[?2026h\u{1b}[2J\u{1b}[Hhalf")

@@ -145,6 +145,13 @@ public final class Terminal {
         write("\u{1b}[H\u{1b}[2J\u{1b}[3J")
     }
 
+    /// Does a small piece of the work of compressing history. Returns whether there is more to do.
+    public func compressHistory() -> Bool {
+        var result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE
+        ghostty_terminal_compress(vt, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result)
+        return result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING
+    }
+
     // MARK: Snapshot
 
     /// The screen as it should be drawn. During a hold this stays the last finished frame.

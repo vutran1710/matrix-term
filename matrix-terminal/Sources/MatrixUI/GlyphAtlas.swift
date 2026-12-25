@@ -25,8 +25,11 @@ final class GlyphAtlas {
     private var slots: [Key: UInt32] = [:]
     private var next = (mono: 1, color: 1)  // tile 0 stays empty: it means "no glyph"
 
-    init(device: MTLDevice, pixelSize: CGFloat) {
-        self.pixelSize = pixelSize
+    /// Side lengths of the two textures. They start small, because most people never need more.
+    private let sides: (mono: Int, color: Int)
+
+    init(device: MTLDevice, pixelSize: CGFloat, sides: (mono: Int, color: Int) = (2048, 512)) {
+        (self.pixelSize, self.sides) = (pixelSize, sides)
         fonts = ["Regular", "Bold", "Italic", "BoldItalic"].map { face in
             let url = resource("Fonts/UDEVGothic35NF-\(face).ttf")
             guard let found = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
@@ -48,9 +51,15 @@ final class GlyphAtlas {
             d.usage = .shaderRead
             return device.makeTexture(descriptor: d)!
         }
-        mono = texture(.r8Unorm, 4096)
-        color = texture(.bgra8Unorm, 2048)
+        mono = texture(.r8Unorm, sides.mono)
+        color = texture(.bgra8Unorm, sides.color)
         rain = Self.rainCharacters.map { rasterize(Key(glyph: $0, style: 0, mirrored: true), String(Character(Unicode.Scalar($0)!)), tiles: 1)! }
+    }
+
+    /// An empty atlas with more room, or nil if this is as large as they get.
+    func larger() -> GlyphAtlas? {
+        guard sides.mono < 8192 else { return nil }
+        return GlyphAtlas(device: mono.device, pixelSize: pixelSize, sides: (sides.mono * 2, sides.color * 2))
     }
 
     /// The tile for what a cell shows, or nil when the atlas is full.

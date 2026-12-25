@@ -82,10 +82,12 @@ final class Renderer {
         // Shader times are 32-bit floats, so they count from a recent moment instead of from the start.
         let epoch = (world.time / 1024).rounded(.down) * 1024
         let panes = world.scene.panes + (world.zoom?.leaving.panes ?? [])
-        if !panes.allSatisfy({ encode($0, epoch: epoch) }) {
+        while !panes.allSatisfy({ encode($0, epoch: epoch) }) {
             // Frames in flight still read the old tiles, so a full atlas is replaced, not emptied.
-            atlas = GlyphAtlas(device: device, pixelSize: atlas.pixelSize)
-            _ = panes.allSatisfy { encode($0, epoch: epoch) }
+            if let larger = atlas.larger() { atlas = larger } else {
+                atlas = GlyphAtlas(device: device, pixelSize: atlas.pixelSize)
+                break
+            }
         }
         encoded = encoded.filter { id, _ in panes.contains { $0.id == id } }
 

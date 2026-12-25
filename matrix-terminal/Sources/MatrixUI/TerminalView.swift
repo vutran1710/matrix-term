@@ -35,8 +35,6 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private let world: World
     private let presets: [Motion.Preset: Motion]
-    /// Each pane's newest picture, without the text being composed.
-    private var latest: [Int: Snapshot] = [:]
     private var pace = World.Pace.moving
     private var lastDraw: CFTimeInterval = 0
     /// When a key last produced text, so its echo can be told from a program's output.
@@ -381,12 +379,12 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func collect(_ pane: Pane) {
         guard let new = pane.session.takeSnapshot() else { return }
-        latest[pane.id] = new
+        pane.latest = new
         show(pane, typed: pane === self.pane && CACurrentMediaTime() - lastTyped < 0.25)
     }
 
     private func show(_ pane: Pane, typed: Bool) {
-        guard var shown = latest[pane.id] else { return }
+        guard var shown = pane.latest else { return }
         if pane === self.pane { shown.overlay(composing: marked) }
         world.show(shown, in: pane, typed: typed)
         if pane === self.pane { placeFindBar() }
