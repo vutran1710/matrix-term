@@ -32,6 +32,9 @@ final class World {
     private(set) var scene = Scene()
     private(set) var zoom: Zoom?
     private(set) var time = 0.0, rainTime = 0.0, rain = 0.0, idle = 0.0
+    /// Whether everything but the selected text steps back, as while searching; and how far it has, 0 to 1.
+    var isDimmed = false
+    private(set) var dim = 0.0
     private(set) var drops: [KeyDrop] = []
     private(set) var zones: [Zone] = []
     /// When the dividing lines started to grow.
@@ -119,6 +122,10 @@ final class World {
         let resting = motion.idle > 0 && time - lastActivity > max(motion.idle, 300) ? 1.0 : 0
         idle = resting + (idle - resting) * exp(-dt / (resting > 0 ? 0.8 : 0.07))
         if abs(idle - resting) < 0.004 { idle = resting } else { moving = true }
+
+        let shade = isDimmed ? 1.0 : 0
+        dim = motion.tab > 0 ? shade + (dim - shade) * exp(-dt / 0.06) : shade
+        if abs(dim - shade) < 0.01 { dim = shade } else { moving = true }
 
         energy *= exp(-dt / 1.1)
         if energy < 0.01 { energy = 0 }

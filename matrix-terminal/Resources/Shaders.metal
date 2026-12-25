@@ -7,7 +7,7 @@ using namespace metal;
 struct Cell {
     uint glyph, fg, bg, line, was, wasFg;
     float start, duration, heat;
-    uint flags;  // 1 strike, 2 overline, 4 colour glyph; mode from bit 8
+    uint flags;  // 1 strike, 2 overline, 4 colour glyph, 8 selected; mode from bit 8
 };
 
 struct Uniforms {
@@ -15,7 +15,7 @@ struct Uniforms {
     int4 place;    // origin, cell size, in pixels
     int4 grid;     // columns, rows, rows kept above, line thickness
     int4 count;    // panes and lines of this tab, then of the one being left
-    int4 more;     // baseline, zones in use
+    int4 more;     // baseline, zones in use, dimming in percent
     float4 time;   // now, rain clock, rain strength, idle
     float4 tune;   // key drops, rain lights text, random glow, pixels per point
     float4 zoom;   // 0 none, 1 forwards, 2 back; progress; centre of the doorway
@@ -333,6 +333,7 @@ static float4 shade(float2 g, bool live, thread const World &w) {
             c = mix(c, P.shape.x == 1 ? mix(behind, solid, lit) : mix(c, P.cursor.rgb, lit), m);
         }
     }
+    if (!(k && (k->flags & 8))) c *= 1 - .65 * float(u.more.z) / 100;  // while searching only the match stays lit
     // Alpha tells bloom to go easy: a large painted area or an emoji would flood the text on it with light.
     return float4(c, own ? 0 : 1);
 }

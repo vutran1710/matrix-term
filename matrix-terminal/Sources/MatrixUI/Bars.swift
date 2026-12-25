@@ -84,16 +84,19 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     private let field = NSSearchField(), count = NSTextField(labelWithString: "")
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 36))
+        super.init(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
         wantsLayer = true
         layer?.backgroundColor = srgb(0x07130D).cgColor
         layer?.borderColor = srgb(0x1D5A38).cgColor
         layer?.borderWidth = 1
-        layer?.cornerRadius = 6
-        field.frame = NSRect(x: 8, y: 7, width: 200, height: 22)
+        layer?.cornerRadius = 10
+        field.frame = NSRect(x: 14, y: 12, width: 316, height: 28)
+        field.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
+        field.focusRingType = .none
         field.placeholderString = "Find"
         field.delegate = self
-        count.frame = NSRect(x: 214, y: 9, width: 80, height: 17)
+        count.frame = NSRect(x: 336, y: 17, width: 92, height: 17)
+        count.alignment = .right
         count.textColor = muted
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         addSubview(field)

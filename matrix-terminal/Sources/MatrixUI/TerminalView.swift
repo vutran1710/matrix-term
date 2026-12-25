@@ -260,10 +260,11 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: Find
 
     @objc func find(_: Any?) {
-        findBar.frame.origin = NSPoint(x: bounds.width - findBar.frame.width - 16, y: 12)
-        findBar.autoresizingMask = [.minXMargin]
         addSubview(findBar)
+        placeFindBar()
         findBar.focus()
+        world.isDimmed = true
+        redraw()
     }
 
     @objc func findNext(_: Any?) { findBar.next(backwards: false) }
@@ -272,8 +273,20 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func endFind() {
         guard findBar.superview != nil else { return }
         findBar.removeFromSuperview()
+        world.isDimmed = false
         session.endSearch()
         window?.makeFirstResponder(self)
+    }
+
+    /// In the middle of the window, or a quarter from the top or bottom when the match would be behind it there.
+    private func placeFindBar() {
+        guard findBar.superview != nil else { return }
+        let size = findBar.frame.size, s = pane.shown, line = cellSize.height
+        let rows = (0..<s.rows).filter { y in s.cells[y * s.cols..<(y + 1) * s.cols].contains { $0.flags.contains(.selected) } }
+        let matches = rows.map { Renderer.padding + CGFloat(pane.area.y + $0) * line }
+        func isClear(_ y: CGFloat) -> Bool { matches.allSatisfy { $0 + line * 2 < y || $0 - line > y + size.height } }
+        let choices = [0.5, 0.25, 0.75].map { bounds.height * $0 - size.height / 2 }
+        findBar.setFrameOrigin(NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: (choices.first(where: isClear) ?? choices[0]).rounded()))
     }
 
     // MARK: Drawing
@@ -298,6 +311,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard var shown = latest[pane.id] else { return }
         if pane === self.pane { shown.overlay(composing: marked) }
         world.show(shown, in: pane, typed: typed)
+        if pane === self.pane { placeFindBar() }
     }
 
     /// Draws at once unless a frame has only just gone out; then the next refresh is soon enough.
@@ -380,6 +394,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         world.cell = SIMD2(Double(renderer.atlas.cellWidth), Double(renderer.atlas.cellHeight))
         guard !tabs.isEmpty else { return }
         world.arrange(scene())
+        placeFindBar()
         redraw()
     }
 

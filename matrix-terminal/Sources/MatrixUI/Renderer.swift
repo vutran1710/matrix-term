@@ -98,7 +98,7 @@ final class Renderer {
             grid: SIMD4(Int32(cols), Int32(rows), Int32(CellGrid.overscan), Int32(atlas.thickness)),
             count: SIMD4(Int32(world.scene.panes.count), Int32(world.scene.lines.count),
                          Int32(world.zoom?.leaving.panes.count ?? 0), Int32(world.zoom?.leaving.lines.count ?? 0)),
-            more: SIMD4(Int32(atlas.baseline), Int32(world.zones.count), 0, 0),
+            more: SIMD4(Int32(atlas.baseline), Int32(world.zones.count), Int32(world.dim * 100), 0),
             time: SIMD4(Float(world.time - epoch), Float(world.rainTime.truncatingRemainder(dividingBy: 16384)), Float(world.rain), Float(world.idle)),
             tune: SIMD4(Float(motion.drip / 100), Float(motion.bind / 100), Float(motion.rglow / 100), Float(layer.contentsScale)),
             zoom: world.zoom.map { SIMD4($0.back ? 2 : 1, Float((world.time - $0.start) / $0.duration), Float($0.focus.x), Float($0.focus.y)) } ?? .zero,
@@ -261,6 +261,7 @@ final class Renderer {
             var flags = UInt32(cell.mode.rawValue) << 8
             if now.flags.contains(.strikethrough) { flags |= 1 }
             if now.flags.contains(.overline) { flags |= 2 }
+            if now.flags.contains(.selected) { flags |= 8 }
             if glyph & GlyphAtlas.colorBit != 0 { flags |= 4 }
             out.append(GPUCell(glyph: glyph, fg: c.fg, bg: now.flags.contains(.selected) ? pack(Self.selection) | 1 << 24 : c.bg, line: line,
                                was: old, wasFg: was.glyph == 0 ? c.fg : colors(was).fg,
