@@ -350,6 +350,10 @@ public final class Terminal {
         return encoded { ghostty_mouse_encoder_encode(mouseEncoder, mouseEvent, $0, $1, $2) }
     }
 
+    /// Whether pasting this would make the program act on it line by line. Programs that ask for brackets
+    /// take a paste as one piece of text and leave the decision to the person.
+    public func pasteRunsLines(_ text: String) -> Bool { !mode(2004) && text.contains(where: \.isNewline) }
+
     /// Text as a paste: wrapped if the program asked for brackets, with anything that could break out removed.
     public func encode(paste text: String) -> Data {
         var bytes = Array(text.utf8CString.dropLast())

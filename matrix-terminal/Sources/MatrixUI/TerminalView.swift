@@ -79,6 +79,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
             tabsChanged()
             redraw()
         }
+        registerForDraggedTypes([.fileURL, .string])
         applyLook()
         for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification),
                                (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange)] {
@@ -107,10 +108,11 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         GridSize(cols: max(2, area.width), rows: max(1, area.height), cellWidth: renderer.atlas.cellWidth, cellHeight: renderer.atlas.cellHeight)
     }
 
-    private func open(area: CellRect, opening: Double) throws -> Pane {
+    /// Starts a shell in `folder`, or in the home folder.
+    private func open(area: CellRect, opening: Double, in folder: String? = nil) throws -> Pane {
         let id = nextID
         nextID += 1
-        let session = try TerminalSession(command: .login(integration: resource("shell"), agents: world.agents.folder), size: gridSize(area), handlers: .init(
+        let session = try TerminalSession(command: .login(integration: resource("shell"), agents: world.agents.folder, directory: folder), size: gridSize(area), handlers: .init(
             ready: { [weak self] in DispatchQueue.main.async { self?.snapshotReady(id) } },
             event: { [weak self] event in DispatchQueue.main.async { self?.handle(event, from: id) } },
             exited: { [weak self] status in DispatchQueue.main.async { self?.shellEnded(id, status) } }
@@ -183,7 +185,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     @objc func newTab(_: Any?) {
-        guard let new = try? open(area: windowCells, opening: 0) else { return NSSound.beep() }
+        guard let new = try? open(area: windowCells, opening: 0, in: session.folder) else { return NSSound.beep() }
         session.focus(false)
         tabs.append(Tab(tree: .pane(new.id), active: new.id))
         current = tabs.count - 1
@@ -199,7 +201,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func split(_ direction: PaneTree.Direction) {
         let old = pane, room = direction == .right ? old.area.width >= 24 : old.area.height >= 8
-        guard tabs[current].tree.ids.count < 4, room, let new = try? open(area: old.area, opening: world.motion.split) else {
+        guard tabs[current].tree.ids.count < 4, room, let new = try? open(area: old.area, opening: world.motion.split, in: old.session.folder) else {
             old.fail(at: world.time)
             return redraw()
         }
@@ -211,7 +213,54 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         redraw()
     }
 
-    @objc func closePane(_: Any?) { remove(pane.id) }
+    @objc func closePane(_: Any?) {
+        let id = pane.id
+        whenFree([id], "Close it?") { [unowned self] in remove(id) }
+    }
+
+    /// Runs `action`, after asking if that would end programs still running in these panes.
+    private func whenFree(_ ids: [Int], _ question: String, action: @escaping () -> Void) {
+        let programs = ids.compactMap { id in
+            panes[id]?.session.foregroundProgram.map { world.agents.window(for: [id])?.run.name ?? $0 }
+        }
+        guard let first = programs.first else { return action() }
+        let what = programs.count == 1 ? "\(first) is still running." : "\(programs.count) programs are still running: \(programs.joined(separator: ", "))."
+        ask("\(what) \(question)", programs.count == 1 ? "Closing ends it, and work it has not saved is lost." : "Closing ends them, and work they have not saved is lost.",
+            agree: "Close", then: action)
+    }
+
+    /// Calls `action` once nothing is running any more or the person agrees to end it.
+    func whenAllFree(_ action: @escaping () -> Void) {
+        whenFree(tabs.flatMap(\.tree.ids), "Quit?", action: action)
+    }
+
+    // MARK: Questions
+
+    private var question: QuestionBox?
+
+    private func ask(_ text: String, _ detail: String, agree: String, then action: @escaping () -> Void) {
+        endFind()
+        dismissQuestion()
+        let box = QuestionBox(text, detail, agree: agree) { [unowned self] agreed in
+            dismissQuestion()
+            if agreed { action() }
+        }
+        question = box
+        addSubview(box)
+        NSLayoutConstraint.activate([box.centerXAnchor.constraint(equalTo: centerXAnchor), box.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        window?.makeFirstResponder(box)
+        world.isDimmed = true
+        redraw()
+    }
+
+    private func dismissQuestion() {
+        guard let question else { return }
+        question.removeFromSuperview()
+        self.question = nil
+        world.isDimmed = false
+        window?.makeFirstResponder(self)
+        redraw()
+    }
 
     /// Takes a pane off the screen and hangs up its shell. Closing the last one ends the app, through `allClosed`.
     private func remove(_ id: Int) {
@@ -281,6 +330,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: Find
 
     @objc func find(_: Any?) {
+        dismissQuestion()
         addSubview(findBar)
         placeFindBar()
         findBar.focus()
@@ -573,14 +623,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     /// The cell of the window's grid under the pointer.
-    private func windowCell(_ event: NSEvent) -> (x: Int, y: Int) {
-        let p = convert(event.locationInWindow, from: nil)
+    private func windowCell(_ point: NSPoint) -> (x: Int, y: Int) {
+        let p = convert(point, from: nil)
         return (Int(((p.x - Renderer.padding) * scale / world.cell.x).rounded(.down)), Int(((p.y - Renderer.padding) * scale / world.cell.y).rounded(.down)))
     }
 
     /// Mouse events go to the active pane, so a press or a turn of the wheel elsewhere has to move there first.
     private func activatePane(under event: NSEvent) {
-        let (x, y) = windowCell(event)
+        let (x, y) = windowCell(event.locationInWindow)
         if let hit = world.scene.panes.first(where: { $0.area.contains(x: x, y: y) }) { activate(hit.id) }
     }
 
@@ -600,7 +650,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        let (x, y) = windowCell(event)
+        let (x, y) = windowCell(event.locationInWindow)
         if let agent = world.agents.window(atX: x, y: y) { return visit(agent) }
         activatePane(under: event)
         guard event.modifierFlags.contains(.command) else { return down(.left, event) }
@@ -657,7 +707,29 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     @objc func paste(_: Any?) {
-        if let text = NSPasteboard.general.string(forType: .string) { session.paste(text) }
+        if let text = NSPasteboard.general.terminalText { paste(text, into: pane) }
+    }
+
+    private func paste(_ text: String, into pane: Pane) {
+        Task {
+            guard await pane.session.pasteRunsLines(text) else { return pane.session.paste(text) }
+            let lines = text.split(whereSeparator: \.isNewline).count
+            ask(lines == 1 ? "Paste and run this line?" : "Paste \(lines) lines?",
+                "The program in this pane acts on every line as soon as it arrives.", agree: "Paste") { pane.session.paste(text) }
+        }
+    }
+
+    // MARK: Dropping files
+
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation { info.draggingPasteboard.terminalText == nil ? [] : .copy }
+
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        guard let text = info.draggingPasteboard.terminalText else { return false }
+        let (x, y) = windowCell(info.draggingLocation)
+        if let target = world.scene.panes.first(where: { $0.area.contains(x: x, y: y) }) { activate(target.id) }
+        window?.makeKey()
+        paste(text, into: pane)
+        return true
     }
 
     override func selectAll(_: Any?) { session.selectAll() }
@@ -668,6 +740,12 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 }
 
 extension NSPasteboard {
+    /// Files as their paths, ready for a shell prompt; anything else as its text.
+    var terminalText: String? {
+        let files = readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return files.isEmpty ? string(forType: .string) : files.map { shellEscaped($0.path) + " " }.joined()
+    }
+
     func setText(_ text: String) {
         clearContents()
         setString(text, forType: .string)

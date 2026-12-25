@@ -13,6 +13,8 @@ import MatrixCore
     private var window: NSWindow!
     private var view: TerminalView!
     private var allEnded = false
+    /// Nothing is running, or the person agreed to end it.
+    private var mayEnd = false
     private let started = Date.now
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -57,10 +59,21 @@ import MatrixCore
         window.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_: Notification) { NSApp.terminate(nil) }
+    func windowShouldClose(_: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         guard let view, !allEnded else { return .terminateNow }
+        guard mayEnd else {
+            view.whenAllFree { [unowned self] in
+                mayEnd = true
+                // From the run loop, because terminating waits there for the shells to end.
+                RunLoop.main.perform { NSApp.terminate(nil) }
+            }
+            return .terminateCancel
+        }
         view.closeAll()
         return .terminateLater  // answered by shellsEnded, a second away at most
     }

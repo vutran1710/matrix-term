@@ -1,7 +1,7 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
 // Commands: type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
-//           screen INDEX | size W H | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
+//           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
 import AppKit
 import MatrixUI
 
@@ -55,6 +55,13 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
         guard let image = windowImage(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() else { return print("no image") }
         try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: rest))
     case "size": window.setContentSize(NSSize(width: numbers[0], height: numbers[1]))
+    case "paste":
+        let board = NSPasteboard.general, before = board.string(forType: .string)
+        board.clearContents()
+        board.setString(rest.replacingOccurrences(of: "\\n", with: "\n"), forType: .string)
+        NSApp.sendAction(#selector(NSText.paste(_:)), to: view, from: nil)
+        board.clearContents()
+        if let before { board.setString(before, forType: .string) }
     case "screen":  // its index in the system's list
         let area = NSScreen.screens[Int(numbers[0])].visibleFrame
         window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
@@ -85,6 +92,8 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
 /// From a timer, as a menu click would: quitting inside a task would block the main queue it waits on.
 @MainActor func quit() {
     Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    // Agrees if the app asks about programs still running.
+    Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { _ in MainActor.assumeIsolated { press(36, "\r") } }
 }
 
 let script = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)

@@ -16,7 +16,7 @@ public struct ShellCommand: Sendable {
 
     /// The person's own shell, started the way Terminal.app starts it. `integration` is the folder with our shell
     /// scripts, which add `@agent`; `agents` is where agent runs leave their status.
-    public static func login(integration: URL, agents: URL, from inherited: [String: String] = ProcessInfo.processInfo.environment) -> ShellCommand {
+    public static func login(integration: URL, agents: URL, directory: String?, from inherited: [String: String] = ProcessInfo.processInfo.environment) -> ShellCommand {
         let user = getpwuid(getuid())!.pointee
         let shell = String(cString: user.pw_shell), home = String(cString: user.pw_dir)
         // Leftovers of whatever launched the app would mislead programs about where they run.
@@ -46,7 +46,7 @@ public struct ShellCommand: Sendable {
             // A login bash cannot be given an extra file, so ours does what a login shell would.
             arguments = ["bash", "--init-file", integration.appendingPathComponent("bash/init.bash").path, "-i"]
         }
-        return ShellCommand(path: shell, arguments: arguments, environment: env, directory: home)
+        return ShellCommand(path: shell, arguments: arguments, environment: env, directory: directory ?? home)
     }
 }
 
@@ -84,9 +84,22 @@ public final class TerminalSession: @unchecked Sendable {
     private var latest: Snapshot?
     private var stale = false
     private var outputAt = 0.0
+    private var isOpen = true
 
     /// When the program last wrote something, on the clock of `ProcessInfo.systemUptime`.
     public var lastOutput: TimeInterval { lock.withLock { outputAt } }
+
+    /// The shell's current folder.
+    public var folder: String? { ProcessInspection.folder(of: pid) }
+
+    /// What is running in front of the shell, or nil while it sits at its prompt.
+    public var foregroundProgram: String? {
+        lock.withLock {
+            guard isOpen else { return nil }
+            let group = tcgetpgrp(master)
+            return group > 0 && group != pid ? ProcessInspection.name(of: group) ?? "a program" : nil
+        }
+    }
 
     public init(command: ShellCommand, size: GridSize, handlers: Handlers) throws {
         self.handlers = handlers
@@ -225,6 +238,10 @@ public final class TerminalSession: @unchecked Sendable {
         type { $0.encode(paste: text) }
     }
 
+    public func pasteRunsLines(_ text: String) async -> Bool {
+        await withCheckedContinuation { done in queue.async { [self] in done.resume(returning: terminal.pasteRunsLines(text)) } }
+    }
+
     /// Input that belongs at the prompt: it brings the prompt back into view and drops the selection.
     private func type(_ bytes: @escaping @Sendable (Terminal) -> Data) {
         perform { t in
@@ -355,6 +372,7 @@ public final class TerminalSession: @unchecked Sendable {
     }
 
     private func closeMaster() {
+        lock.withLock { isOpen = false }  // before the descriptor's number can be given to something else
         writer?.cancel()
         writer = nil
         reader?.cancel()

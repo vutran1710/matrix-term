@@ -15,7 +15,8 @@ private final class BarButton: NSButton {
         self.run = run
         super.init(frame: .zero)
         let shorten = NSMutableParagraphStyle()
-        shorten.lineBreakMode = .byTruncatingTail
+        // The end of a path is what tells folders apart.
+        shorten.lineBreakMode = title.hasPrefix("~") || title.hasPrefix("/") ? .byTruncatingHead : .byTruncatingTail
         shorten.alignment = .center
         let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), text = NSMutableAttributedString()
         if let mark { text.append(NSAttributedString(string: "■ ", attributes: [.font: font, .foregroundColor: mark])) }
@@ -77,6 +78,61 @@ final class TabBar: NSView {
             tabs.addArrangedSubview(tab)
         }
     }
+}
+
+/// A question in the middle of the window. Return agrees, Escape does not.
+final class QuestionBox: NSView {
+    private let answer: (Bool) -> Void
+
+    init(_ question: String, _ detail: String, agree: String, answer: @escaping (Bool) -> Void) {
+        self.answer = answer
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = srgb(0x07130D).cgColor
+        layer?.borderColor = srgb(0x1D5A38).cgColor
+        layer?.borderWidth = 1
+        func label(_ text: String, _ size: CGFloat, _ color: NSColor) -> NSTextField {
+            let l = NSTextField(wrappingLabelWithString: text)
+            l.font = .monospacedSystemFont(ofSize: size, weight: .regular)
+            l.textColor = color
+            l.isSelectable = false
+            l.preferredMaxLayoutWidth = 400
+            return l
+        }
+        let buttons = NSStackView(views: [
+            BarButton("Cancel  esc", help: "Cancel (Escape)") { answer(false) },
+            BarButton("\(agree)  ⏎", selected: true, help: "\(agree) (Return)") { answer(true) },
+        ])
+        let all = NSStackView(views: [label(question, 15, ink), label(detail, 12, muted), buttons])
+        all.orientation = .vertical
+        all.alignment = .leading
+        all.spacing = 10
+        all.setCustomSpacing(18, after: all.arrangedSubviews[1])
+        all.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
+        all.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(all)
+        NSLayoutConstraint.activate([
+            all.leadingAnchor.constraint(equalTo: leadingAnchor), all.trailingAnchor.constraint(equalTo: trailingAnchor),
+            all.topAnchor.constraint(equalTo: topAnchor), all.bottomAnchor.constraint(equalTo: bottomAnchor),
+            widthAnchor.constraint(equalToConstant: 440),
+        ])
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 76: answer(true)
+        case 53: answer(false)
+        default: break  // nothing typed here may reach the terminal behind it
+        }
+    }
+
+    // Clicks beside the buttons must not fall through to the terminal either.
+    override func mouseDown(with _: NSEvent) {}
 }
 
 private func color(_ state: AgentRun.State) -> NSColor {
