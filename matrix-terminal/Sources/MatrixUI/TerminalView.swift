@@ -1,5 +1,5 @@
-// The one Metal-backed view of a window. Turns AppKit events into session calls, takes part in text
-// input (including Vietnamese), and decides when a frame is drawn: only while something moves.
+// The one Metal-backed view of a window. Owns its tabs and panes, turns AppKit events into session calls,
+// takes part in text input, and decides when a frame is drawn: only while something moves.
 import AppKit
 import GhosttyVt
 import MatrixCore
@@ -8,14 +8,35 @@ import QuartzCore
 final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     static let defaultFontSize: CGFloat = 15  // the lab's
 
-    private(set) var session: TerminalSession!
+    private struct Tab {
+        var tree: PaneTree
+        var active: Int
+    }
+
+    let tabBar = TabBar()
+    private let findBar = FindBar()
+    /// The front pane's title, for the window.
+    var titleChanged: (String) -> Void = { _ in }
+    /// The last shell has ended. The status is the one it left.
+    var allClosed: (Int32) -> Void = { _ in }
+
+    private var tabs: [Tab] = []
+    private var current = 0
+    private var panes: [Int: Pane] = [:]
+    /// Every shell still running, also those of panes already closed.
+    private var running: [Int: TerminalSession] = [:]
+    private var nextID = 1
+    private var pane: Pane { panes[tabs[current].active]! }
+    private var session: TerminalSession { pane.session }
+
     private let renderer: Renderer
     private let metalLayer = CAMetalLayer()
     private var link: CADisplayLink!
 
     private let world: World
     private let presets: [Motion.Preset: Motion]
-    private var snapshot = Snapshot()
+    /// Each pane's newest picture, without the text being composed.
+    private var latest: [Int: Snapshot] = [:]
     private var pace = World.Pace.moving
     private var lastDraw: CFTimeInterval = 0
     /// When a key last produced text, so its echo can be told from a program's output.
@@ -24,11 +45,11 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// When the last key was pressed, until the first new picture after it is drawn.
     private var keyPressed: TimeInterval?
 
-    init(event: @escaping @MainActor (TerminalEvent) -> Void, exited: @escaping @MainActor (Int32) -> Void) throws {
+    init(size: NSSize) throws {
         presets = try Motion.load(from: resource("presets.json"))
         world = World(motion: presets[Self.presetInUse]!)
         renderer = Renderer(fontPixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
-        super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 620))
+        super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
         metalLayer.device = renderer.device
@@ -39,13 +60,19 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         metalLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
 
-        session = try TerminalSession(command: .login(), size: gridSize, handlers: .init(
-            ready: { [weak self] in DispatchQueue.main.async { self?.snapshotReady() } },
-            event: { e in DispatchQueue.main.async { MainActor.assumeIsolated { event(e) } } },
-            exited: { status in DispatchQueue.main.async { MainActor.assumeIsolated { exited(status) } } }
-        ))
+        let first = try open(area: windowCells, opening: world.motion.boot)
+        tabs = [Tab(tree: .pane(first.id), active: first.id)]
+        world.arrange(scene())
         link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
+        tabBar.select = { [unowned self] in go(to: $0) }
+        tabBar.newTab = { [unowned self] in newTab(nil) }
+        tabBar.split = { [unowned self] in splitPane(nil) }
+        findBar.find = { [unowned self] text, backwards in
+            let r = await session.search(text, backwards: backwards)
+            return r.count == 0 ? "no matches" : "\(r.index) of \(r.count)"
+        }
+        findBar.closed = { [unowned self] in endFind() }
         applyLook()
         for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification),
                                (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange)] {
@@ -58,32 +85,219 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func makeBackingLayer() -> CALayer { metalLayer }
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: Tabs and panes
+
+    /// The whole window in cells.
+    private var windowCells: CellRect {
+        let a = renderer.atlas, pad = 2 * Renderer.padding * scale
+        return CellRect(x: 0, y: 0, width: max(2, Int(bounds.width * scale - pad) / a.cellWidth), height: max(1, Int(bounds.height * scale - pad) / a.cellHeight))
+    }
+
+    private func gridSize(_ area: CellRect) -> GridSize {
+        GridSize(cols: max(2, area.width), rows: max(1, area.height), cellWidth: renderer.atlas.cellWidth, cellHeight: renderer.atlas.cellHeight)
+    }
+
+    private func open(area: CellRect, opening: Double) throws -> Pane {
+        let id = nextID
+        nextID += 1
+        let session = try TerminalSession(command: .login(), size: gridSize(area), handlers: .init(
+            ready: { [weak self] in DispatchQueue.main.async { self?.snapshotReady(id) } },
+            event: { [weak self] event in DispatchQueue.main.async { self?.handle(event, from: id) } },
+            exited: { [weak self] status in DispatchQueue.main.async { self?.shellEnded(id, status) } }
+        ))
+        let pane = Pane(id: id, session: session, opening: opening)
+        pane.area = area
+        panes[id] = pane
+        running[id] = session
+        return pane
+    }
+
+    /// The current tab as the world draws it, with every pane sized to its share.
+    private func scene() -> World.Scene {
+        let tab = tabs[current], (areas, lines) = tab.tree.layout(in: windowCells)
+        for (id, area) in areas {
+            panes[id]!.area = area
+            panes[id]!.session.resize(gridSize(area))
+        }
+        return World.Scene(panes: tab.tree.ids.map { panes[$0]! }, lines: lines, active: panes[tab.active])
+    }
+
+    private func go(to index: Int, back: Bool? = nil) {
+        guard tabs.indices.contains(index), index != current else { return }
+        let back = back ?? (index < current)
+        session.focus(false)
+        current = index
+        arrive(back: back)
+    }
+
+    /// The current tab has become another one: catch up with its shells, then travel there.
+    private func arrive(back: Bool) {
+        endFind()
+        marked = ""
+        let scene = scene()
+        scene.panes.forEach(collect)
+        world.cross(to: scene, back: back)
+        session.focus(isFocused)
+        tabsChanged()
+        redraw()
+    }
+
+    private func tabsChanged() {
+        tabBar.show(tabs.map { panes[$0.active]!.title.isEmpty ? "shell" : panes[$0.active]!.title }, current: current)
+        titleChanged(pane.title)
+    }
+
+    private func activate(_ id: Int) {
+        guard id != tabs[current].active else { return }
+        endFind()
+        setMarked("")
+        session.focus(false)
+        tabs[current].active = id
+        session.focus(isFocused)
+        world.arrange(scene())
+        tabsChanged()
+        redraw()
+    }
+
+    @objc func newTab(_: Any?) {
+        guard let new = try? open(area: windowCells, opening: 0) else { return NSSound.beep() }
+        session.focus(false)
+        tabs.append(Tab(tree: .pane(new.id), active: new.id))
+        current = tabs.count - 1
+        arrive(back: false)
+    }
+
+    @objc func splitPane(_: Any?) {
+        let a = pane.area
+        split(CGFloat(a.width) * cellSize.width > CGFloat(a.height) * cellSize.height * 1.1 ? .right : .down)
+    }
+
+    @objc func splitPaneDown(_: Any?) { split(.down) }
+
+    private func split(_ direction: PaneTree.Direction) {
+        let old = pane, room = direction == .right ? old.area.width >= 24 : old.area.height >= 8
+        guard tabs[current].tree.ids.count < 4, room, let new = try? open(area: old.area, opening: world.motion.split) else {
+            old.fail(at: world.time)
+            return redraw()
+        }
+        old.session.focus(false)
+        tabs[current].tree = tabs[current].tree.splitting(old.id, direction, adding: new.id)
+        tabs[current].active = new.id
+        world.arrange(scene())
+        tabsChanged()
+        redraw()
+    }
+
+    @objc func closePane(_: Any?) { remove(pane.id) }
+
+    /// Takes a pane off the screen and hangs up its shell. Closing the last one ends the app, through `allClosed`.
+    private func remove(_ id: Int) {
+        guard let index = tabs.firstIndex(where: { $0.tree.ids.contains(id) }) else { return }
+        panes[id]!.session.close()
+        guard let rest = tabs[index].tree.removing(id) else {
+            guard tabs.count > 1 else { return }  // the window closes when the shell has ended
+            tabs.remove(at: index)
+            if index == current {
+                current = max(0, index - 1)
+                arrive(back: true)
+            } else {
+                if index < current { current -= 1 }
+                tabsChanged()
+            }
+            panes[id] = nil
+            return
+        }
+        tabs[index].tree = rest
+        if tabs[index].active == id { tabs[index].active = rest.ids[0] }
+        panes[id] = nil
+        if index == current { world.arrange(scene()) }
+        session.focus(isFocused)
+        tabsChanged()
+        redraw()
+    }
+
+    private func shellEnded(_ id: Int, _ status: Int32) {
+        running[id] = nil
+        if running.isEmpty { allClosed(status) } else { remove(id) }
+    }
+
+    func closeAll() { running.values.forEach { $0.close() } }
+
+    @objc func nextTab(_: Any?) { go(to: (current + 1) % tabs.count, back: false) }
+    @objc func previousTab(_: Any?) { go(to: (current + tabs.count - 1) % tabs.count, back: true) }
+    @objc func chooseTab(_ item: NSMenuItem) { go(to: item.tag) }
+
+    @objc func nextPane(_: Any?) { stepPane(1) }
+    @objc func previousPane(_: Any?) { stepPane(-1) }
+
+    private func stepPane(_ d: Int) {
+        let ids = tabs[current].tree.ids, at = ids.firstIndex(of: pane.id)!
+        activate(ids[(at + d + ids.count) % ids.count])
+    }
+
+    private func handle(_ event: TerminalEvent, from id: Int) {
+        guard let pane = panes[id] else { return }
+        switch event {
+        case .title(let title):
+            pane.title = title
+            tabsChanged()
+        case .copy(let text): NSPasteboard.general.setText(text)
+        case .bell:
+            NSSound.beep()
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        case .commandEnded(let status):
+            // 130 is Ctrl+C, which is a choice and not a failure.
+            guard let status, status != 0, status != 130 else { return }
+            pane.fail(at: world.time)
+            redraw()
+        }
+    }
+
+    // MARK: Find
+
+    @objc func find(_: Any?) {
+        findBar.frame.origin = NSPoint(x: bounds.width - findBar.frame.width - 16, y: 12)
+        findBar.autoresizingMask = [.minXMargin]
+        addSubview(findBar)
+        findBar.focus()
+    }
+
+    @objc func findNext(_: Any?) { findBar.next(backwards: false) }
+    @objc func findPrevious(_: Any?) { findBar.next(backwards: true) }
+
+    private func endFind() {
+        guard findBar.superview != nil else { return }
+        findBar.removeFromSuperview()
+        session.endSearch()
+        window?.makeFirstResponder(self)
+    }
 
     // MARK: Drawing
 
     private var isVisible: Bool { window?.occlusionState.contains(.visible) ?? false }
     private var isFocused: Bool { window?.isKeyWindow ?? false && window?.firstResponder === self }
 
-    private func snapshotReady() {
-        // While hidden the mailbox stays full, which also stops the session from making more pictures.
-        guard isVisible else { return }
-        collect()
+    private func snapshotReady(_ id: Int) {
+        // While a pane is out of sight its mailbox stays full, which also stops its session from making more pictures.
+        guard isVisible, let pane = panes[id], tabs[current].tree.ids.contains(id) else { return }
+        collect(pane)
         redraw()
     }
 
-    private func collect() {
-        guard let new = session.takeSnapshot() else { return }
-        snapshot = new
-        show(typed: CACurrentMediaTime() - lastTyped < 0.25)
+    private func collect(_ pane: Pane) {
+        guard let new = pane.session.takeSnapshot() else { return }
+        latest[pane.id] = new
+        show(pane, typed: pane === self.pane && CACurrentMediaTime() - lastTyped < 0.25)
     }
 
-    private func show(typed: Bool) {
-        guard snapshot.cols > 0 else { return }
-        var shown = snapshot
-        shown.overlay(composing: marked)
-        world.show(shown, typed: typed, cellHeight: Double(renderer.atlas.cellHeight), cellWidth: Double(renderer.atlas.cellWidth))
+    private func show(_ pane: Pane, typed: Bool) {
+        guard var shown = latest[pane.id] else { return }
+        if pane === self.pane { shown.overlay(composing: marked) }
+        world.show(shown, in: pane, typed: typed)
     }
 
     /// Draws at once unless a frame has only just gone out; then the next refresh is soon enough.
@@ -95,13 +309,13 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     @objc private func tick() {
-        collect()
+        world.scene.panes.forEach(collect)
         // A keystroke may have drawn between refreshes; a second frame for the same refresh would only queue up.
         if CACurrentMediaTime() - lastDraw > link.duration * 0.6 { draw() }
     }
 
     private func draw() {
-        guard snapshot.cols > 0, !renderer.isBusy else { return }  // the display link tries again
+        guard !renderer.isBusy else { return }  // the display link tries again
         let now = CACurrentMediaTime()
         pace = world.step(now - lastDraw)
         lastDraw = now
@@ -109,7 +323,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         let measure: ((CFTimeInterval) -> Void)? = Stats.shared.flatMap { stats in
             pressed.map { pressed in { stats.key(at: pressed, shownAt: $0) } }
         }
-        guard renderer.draw(world, snapshot, into: metalLayer, focused: isFocused, presented: measure) else { return }
+        guard renderer.draw(world, into: metalLayer, focused: isFocused, presented: measure) else { return }
         keyPressed = nil
         // Rain alone is slow enough for 30 frames a second, and a still screen needs none.
         link.isPaused = pace == .still
@@ -158,18 +372,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private var scale: CGFloat { metalLayer.contentsScale }
 
-    private var gridSize: GridSize {
-        let a = renderer.atlas, pad = 2 * Renderer.padding * scale
-        return GridSize(cols: max(2, Int(bounds.width * scale - pad) / a.cellWidth), rows: max(1, Int(bounds.height * scale - pad) / a.cellHeight),
-                        cellWidth: a.cellWidth, cellHeight: a.cellHeight)
-    }
-
-    /// The smallest step of a window resize that adds a cell, in points.
-    var cellSize: NSSize { NSSize(width: CGFloat(renderer.atlas.cellWidth) / scale, height: CGFloat(renderer.atlas.cellHeight) / scale) }
+    /// In points.
+    private var cellSize: NSSize { NSSize(width: CGFloat(renderer.atlas.cellWidth) / scale, height: CGFloat(renderer.atlas.cellHeight) / scale) }
 
     private func fit() {
         metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        session?.resize(gridSize)
+        world.cell = SIMD2(Double(renderer.atlas.cellWidth), Double(renderer.atlas.cellHeight))
+        guard !tabs.isEmpty else { return }
+        world.arrange(scene())
         redraw()
     }
 
@@ -225,7 +435,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     @objc private func visibilityChanged() {
         if isVisible {
-            collect()
+            world.scene.panes.forEach(collect)
             redraw()
         } else {
             link.isPaused = true
@@ -241,7 +451,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func keyDown(with event: NSEvent) {
         keyPressed = event.timestamp
-        world.wake()
+        world.keyPressed()
         if keyMap[event.keyCode] == GHOSTTY_KEY_ENTER {
             world.submitLine()
             lastTyped = 0
@@ -296,7 +506,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func setMarked(_ text: String) {
         guard text != marked else { return }
         marked = text
-        show(typed: true)
+        show(pane, typed: true)
         redraw()
     }
 
@@ -308,8 +518,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     func characterIndex(for _: NSPoint) -> Int { NSNotFound }
 
     func firstRect(forCharacterRange _: NSRange, actualRange _: NSRangePointer?) -> NSRect {
-        let cell = cellSize, at = snapshot.cursor
-        let rect = NSRect(x: Renderer.padding + CGFloat(at?.x ?? 0) * cell.width, y: Renderer.padding + CGFloat(at?.y ?? 0) * cell.height,
+        let cell = cellSize, at = pane.shown.cursor, area = pane.area
+        let rect = NSRect(x: Renderer.padding + CGFloat(area.x + (at?.x ?? 0)) * cell.width, y: Renderer.padding + CGFloat(area.y + (at?.y ?? 0)) * cell.height,
                           width: cell.width, height: cell.height)
         return window?.convertToScreen(convert(rect, to: nil)) ?? rect
     }
@@ -321,7 +531,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func point(_ event: NSEvent) -> GridPoint {
         let p = convert(event.locationInWindow, from: nil)
-        return GridPoint(x: (p.x - Renderer.padding) * scale, y: (p.y - Renderer.padding) * scale)
+        return GridPoint(x: (p.x - Renderer.padding) * scale - Double(pane.area.x) * world.cell.x,
+                         y: (p.y - Renderer.padding) * scale - Double(pane.area.y) * world.cell.y)
+    }
+
+    /// Mouse events go to the active pane, so a press or a turn of the wheel elsewhere has to move there first.
+    private func activatePane(under event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let x = Int(((p.x - Renderer.padding) * scale / world.cell.x).rounded(.down)), y = Int(((p.y - Renderer.padding) * scale / world.cell.y).rounded(.down))
+        if let hit = world.scene.panes.first(where: { $0.area.contains(x: x, y: y) }) { activate(hit.id) }
     }
 
     private func down(_ button: TerminalSession.MouseButton, _ event: NSEvent) {
@@ -339,6 +557,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        activatePane(under: event)
         guard event.modifierFlags.contains(.command) else { return down(.left, event) }
         let at = point(event)
         Task { if let url = await session.link(at: at) { NSWorkspace.shared.open(url) } }
@@ -351,7 +571,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         autoscroll = nil
         guard !bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         let at = point(event), rectangle = event.modifierFlags.contains(.option)
-        autoscroll = .scheduledTimer(withTimeInterval: 0.03, repeats: true) { [session] _ in session!.autoscroll(at: at, rectangle: rectangle) }
+        autoscroll = .scheduledTimer(withTimeInterval: 0.03, repeats: true) { [session] _ in session.autoscroll(at: at, rectangle: rectangle) }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -378,6 +598,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func scrollWheel(with event: NSEvent) {
         world.wake()
         if event.phase == .began { wheel = 0 }
+        if event.momentumPhase.isEmpty { activatePane(under: event) }
         wheel += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / cellSize.height : event.scrollingDeltaY * 3
         let lines = wheel.rounded(.towardZero)
         guard lines != 0 else { return }
@@ -397,7 +618,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func selectAll(_: Any?) { session.selectAll() }
     @objc func clearScreen(_: Any?) {
-        if !snapshot.alternateScreen { world.clear() }
+        if !pane.shown.alternateScreen { pane.clear(at: world.time, motion: world.motion) }
         session.clear()
     }
 }

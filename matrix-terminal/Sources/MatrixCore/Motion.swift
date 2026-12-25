@@ -3,7 +3,7 @@
 import Foundation
 
 public struct Motion: Codable, Equatable, Sendable {
-    public var zone, rglow, drip, bind, boot, flash, glide, decode, stagger, scroll, clear, err, idle, rain, react, glow: Double
+    public var zone, rglow, drip, bind, boot, flash, glide, decode, stagger, scroll, tab, split, clear, err, idle, rain, react, glow: Double
 
     public enum Preset: String, CaseIterable, Sendable {
         case daily = "Daily", cinematic = "Cinematic", overload = "Overload", still = "Still"

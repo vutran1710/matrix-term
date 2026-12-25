@@ -1,5 +1,5 @@
-// Everything that moves besides the cells: the clocks, rain strength, cursor glide, smooth scroll,
-// key drops, zones and the idle state. Advances with time and says how often it needs drawing.
+// What all panes share: the clocks, one rain, key drops, zones, the idle state and the zoom between tabs.
+// Advances with time and says how often it needs drawing.
 import Foundation
 import MatrixCore
 
@@ -7,86 +7,100 @@ final class World {
     /// How soon the next frame is needed.
     enum Pace { case still, ambient, moving }
 
-    struct KeyDrop { var x, y, start: Double }
+    /// The panes and dividing lines of one tab.
+    struct Scene {
+        var panes: [Pane] = []
+        var lines: [CellRect] = []
+        var active: Pane?
+    }
+
+    struct KeyDrop { var pane: Int, x, y, start: Double }
     struct Zone { var x, y, width, height, start, life: Double }
 
+    /// The dive from one tab into the next, or the same move backwards.
+    struct Zoom {
+        var back: Bool
+        var start, duration: Double
+        /// Where the doorway opens or closes: the centre of a cursor, in pixels.
+        var focus: SIMD2<Double>
+        var leaving: Scene
+    }
+
     var motion: Motion
-    private(set) var grid: CellGrid
-    /// Grows with every change to the grid, so the renderer knows when to upload it again.
-    private(set) var version = 0
+    /// Size of a cell in pixels.
+    var cell = SIMD2(1.0, 1.0)
+    private(set) var scene = Scene()
+    private(set) var zoom: Zoom?
     private(set) var time = 0.0, rainTime = 0.0, rain = 0.0, idle = 0.0
-    /// Pixels the content still has to glide, and whole rows it has moved since the start.
-    private(set) var scroll = 0.0, rowsScrolled = 0.0
-    private(set) var cursorHead = SIMD2(0.0, 0.0), cursorTail = SIMD2(0.0, 0.0)
     private(set) var drops: [KeyDrop] = []
     private(set) var zones: [Zone] = []
+    /// When the dividing lines started to grow.
+    private(set) var linesStart = -100.0
 
-    private var energy = 0.0, busyUntil = 0.0, clearedAt = -100.0, lastActivity = 0.0, nextZone = 1.5
-    private var cursorTarget: SIMD2<Double>?
-    private var cursorCell = SIMD2(0, 0)
-    private var alternate = false
+    private var energy = 0.0, busyUntil = 0.0, lastActivity = 0.0, lastKey = -10.0, nextZone = 1.5
 
-    init(motion: Motion) { (self.motion, grid) = (motion, CellGrid(opening: motion.boot)) }
+    init(motion: Motion) { self.motion = motion }
+
+    private var alternate: Bool { scene.active?.shown.alternateScreen ?? false }
+
+    // MARK: Scenes
+
+    /// Redraws the same tab with another arrangement of panes.
+    func arrange(_ new: Scene) {
+        if new.lines != scene.lines { linesStart = time }
+        scene = new
+        (drops, zones, zoom) = ([], [], nil)
+        busyUntil = max(busyUntil, time + motion.split / 1000)
+    }
+
+    /// Crosses to another tab: forwards through this tab's cursor, or backwards out of the other's.
+    func cross(to new: Scene, back: Bool) {
+        let from = scene
+        new.panes.forEach { $0.settle() }
+        arrange(new)
+        linesStart = -100
+        guard motion.tab > 0, let door = (back ? new : from).active else { return }
+        let focus = SIMD2(Double(door.area.x), Double(door.area.y)) * cell + door.cursorHead + cell / 2
+        zoom = Zoom(back: back, start: time, duration: motion.tab / 1000, focus: focus, leaving: from)
+        busyUntil = max(busyUntil, time + motion.tab / 1000 + 0.05)
+    }
 
     // MARK: Events
 
-    func show(_ s: Snapshot, typed: Bool, cellHeight: Double, cellWidth: Double) {
-        let change = grid.update(s, at: time, motion: motion, cause: typed ? .typing : .output)
-        version += 1
+    func show(_ s: Snapshot, in pane: Pane, typed: Bool) {
+        let (lines, cursorMoved) = pane.show(s, typed: typed, time: time, motion: motion, cell: cell)
         wake()
-        alternate = s.alternateScreen
-        if change.scrolled != 0 {
-            energy = min(1, energy + 0.035 * Double(abs(change.scrolled)))
-            let before = scroll, reach = Double(CellGrid.overscan) * cellHeight
-            scroll = change.smooth && motion.scroll > 0 ? min(max(scroll + Double(change.scrolled) * cellHeight, -reach), reach) : 0
-            rowsScrolled += change.smooth ? ((scroll - before) / cellHeight).rounded() : 0
-        }
-        guard let c = s.cursor else { return }
-        let to = SIMD2(Double(c.x) * cellWidth, Double(c.y) * cellHeight)
-        if cursorTarget == nil { (cursorHead, cursorTail) = (to, to) }
-        if typed, SIMD2(c.x, c.y) != cursorCell { drop(x: c.x - 1, y: c.y) }
-        cursorTarget = to
-        cursorCell = SIMD2(c.x, c.y)
+        energy = min(1, energy + 0.035 * Double(lines))
+        if typed, cursorMoved, let c = s.cursor { drop(in: pane, x: c.x - 1, y: c.y) }
     }
 
     func wake() { lastActivity = time }
 
+    func keyPressed() {
+        wake()
+        lastKey = time
+    }
+
     /// Return: the whole line drips, from its end backwards.
     func submitLine() {
-        guard !alternate else { return }
-        let count = min(9, cursorCell.x)
-        for k in 0..<count { drop(x: cursorCell.x - 1 - k * cursorCell.x / count, y: cursorCell.y, after: Double(k) * 0.018) }
+        guard let pane = scene.active, let c = pane.shown.cursor, !alternate else { return }
+        let count = min(9, c.x)
+        for k in 0..<count { drop(in: pane, x: c.x - 1 - k * c.x / count, y: c.y, after: Double(k) * 0.018) }
     }
 
-    func clear() {
-        grid.clear(at: time, motion: motion)
-        version += 1
-        scroll = 0
-        if motion.clear > 0 {
-            clearedAt = time
-            busyUntil = max(busyUntil, time + motion.clear / 1000 + 0.05)
-        }
-    }
-
-    /// 0 to 1 while cleared text falls, else -1.
-    var clearing: Double {
-        let p = motion.clear > 0 ? (time - clearedAt) / (motion.clear / 1000) : 1
-        return p < 1 ? p : -1
-    }
-
-    private func drop(x: Int, y: Int, after: Double = 0) {
-        guard motion.drip > 0 else { return }
-        drops.append(KeyDrop(x: Double(max(0, x)), y: Double(y) + rowsScrolled, start: time + after))
-        if drops.count > 12 { drops.removeFirst() }
-        busyUntil = max(busyUntil, time + after + 1.6)
-    }
-
-    /// 1 while the cursor's box is lit, 0 between blinks. It stays lit while someone types.
+    /// 1 while the cursor's box is lit, 0 between blinks. Only typing holds it lit; output and focus do not matter.
     var blink: Double {
-        let quiet = time - lastActivity
+        let quiet = time - lastKey
         guard rain > 0, quiet > 0.6 else { return 1 }
         let phase = (quiet - 0.6).truncatingRemainder(dividingBy: 1.06)
         return phase < 0.5 ? min(1, max(0, (0.5 - phase) / 0.06)) : phase > 1 ? (phase - 1) / 0.06 : 0
+    }
+
+    private func drop(in pane: Pane, x: Int, y: Int, after: Double = 0) {
+        guard motion.drip > 0 else { return }
+        drops.append(KeyDrop(pane: pane.id, x: Double(max(0, x)), y: Double(y) + pane.rowsScrolled, start: time + after))
+        if drops.count > 12 { drops.removeFirst() }
+        busyUntil = max(busyUntil, time + after + 1.6)
     }
 
     // MARK: Time
@@ -97,22 +111,13 @@ final class World {
     func step(_ elapsed: Double) -> Pace {
         let dt = min(0.05, elapsed)
         time += dt
-        var moving = time < busyUntil || time < grid.activeUntil
-        func ease(_ v: Double, _ to: Double, _ tau: Double) -> Double { tau > 0 ? to + (v - to) * exp(-dt / tau) : to }
-
-        scroll = ease(scroll, 0, motion.scroll / 2500)
-        if abs(scroll) < 0.3 { scroll = 0 }
-        if let to = cursorTarget {
-            for i in 0..<2 {
-                cursorHead[i] = ease(cursorHead[i], to[i], motion.glide / 7000)
-                cursorTail[i] = ease(cursorTail[i], to[i], motion.glide / 2200)
-            }
-            if abs(cursorTail.x - to.x) + abs(cursorTail.y - to.y) > 0.5 { moving = true } else { (cursorHead, cursorTail) = (to, to) }
-        }
+        var moving = time < busyUntil
+        for pane in scene.panes where pane.step(dt, time: time, motion: motion, active: pane === scene.active) { moving = true }
+        if let z = zoom, time - z.start >= z.duration { zoom = nil }
 
         // The lab lets rain take over after half a minute. Real reading takes longer, so text stays at least five.
         let resting = motion.idle > 0 && time - lastActivity > max(motion.idle, 300) ? 1.0 : 0
-        idle = ease(idle, resting, resting > 0 ? 0.8 : 0.07)
+        idle = resting + (idle - resting) * exp(-dt / (resting > 0 ? 0.8 : 0.07))
         if abs(idle - resting) < 0.004 { idle = resting } else { moving = true }
 
         energy *= exp(-dt / 1.1)
@@ -124,7 +129,7 @@ final class World {
 
         drops.removeAll { time - $0.start > 1.6 }
         stepZones()
-        if moving || scroll != 0 || load > 0 { return .moving }
+        if moving || load > 0 { return .moving }
         return rain > 0 || idle > 0 ? .ambient : .still
     }
 
@@ -136,11 +141,12 @@ final class World {
             if alternate { zones = [] }
             return
         }
-        guard time >= nextZone, zones.count < 2 else { return }
+        guard time >= nextZone, zones.count < 2, let area = scene.panes.randomElement()?.area else { return }
         nextZone = time + (13 - 10.8 * motion.zone / 100) * .random(in: 0.6...1.4)
-        let w = min(grid.cols - 4, .random(in: 8...23)), h = min(grid.rows - 2, .random(in: 3...7))
+        let w = min(area.width - 4, .random(in: 8...23)), h = min(area.height - 2, .random(in: 3...7))
         guard w >= 4, h >= 2 else { return }
-        let z = Zone(x: Double(2 + Int.random(in: 0...max(0, grid.cols - w - 4))), y: Double(1 + Int.random(in: 0...max(0, grid.rows - h - 2))),
+        let z = Zone(x: Double(area.x + 2 + Int.random(in: 0...max(0, area.width - w - 4))),
+                     y: Double(area.y + 1 + Int.random(in: 0...max(0, area.height - h - 2))),
                      width: Double(w), height: Double(h), start: time, life: .random(in: 2.2...3.8))
         let apart = zones.allSatisfy { z.x >= $0.x + $0.width + 5 || $0.x >= z.x + z.width + 5 || z.y >= $0.y + $0.height + 3 || $0.y >= z.y + z.height + 3 }
         if apart { zones.append(z) }

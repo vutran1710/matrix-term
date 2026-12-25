@@ -12,7 +12,7 @@ import MatrixCore
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var view: TerminalView!
-    private var shellEnded = false
+    private var allEnded = false
     private let started = Date.now
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -22,13 +22,28 @@ import MatrixCore
         NSApp.mainMenu = menu()
 
         do {
-            view = try TerminalView(event: { [unowned self] in handle($0) }, exited: { [unowned self] in shellExited($0) })
+            view = try TerminalView(size: NSSize(width: 960, height: 620))
         } catch {
             NSAlert(error: error).runModal()
             return NSApp.terminate(nil)
         }
         window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        view.titleChanged = { [unowned self] in window.title = $0.isEmpty ? name : $0 }
+        view.allClosed = { [unowned self] in shellsEnded($0) }
+        // The tabs live in the title bar and stand in for the title. The empty toolbar only makes the bar tall enough.
+        window.titleVisibility = .hidden
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unifiedCompact
+        if let zoom = window.standardWindowButton(.zoomButton), let titleBar = zoom.superview {
+            let tabs = view.tabBar
+            tabs.translatesAutoresizingMaskIntoConstraints = false
+            titleBar.addSubview(tabs)
+            NSLayoutConstraint.activate([
+                tabs.leadingAnchor.constraint(equalTo: zoom.trailingAnchor, constant: 10), tabs.trailingAnchor.constraint(equalTo: titleBar.trailingAnchor),
+                tabs.topAnchor.constraint(equalTo: titleBar.topAnchor), tabs.bottomAnchor.constraint(equalTo: titleBar.bottomAnchor),
+            ])
+        }
         window.title = name
         window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
@@ -45,13 +60,13 @@ import MatrixCore
     func windowWillClose(_: Notification) { NSApp.terminate(nil) }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard let view, !shellEnded else { return .terminateNow }
-        view.session.close()
-        return .terminateLater  // answered by shellExited, a second away at most
+        guard let view, !allEnded else { return .terminateNow }
+        view.closeAll()
+        return .terminateLater  // answered by shellsEnded, a second away at most
     }
 
-    private func shellExited(_ status: Int32) {
-        shellEnded = true
+    private func shellsEnded(_ status: Int32) {
+        allEnded = true
         NSApp.reply(toApplicationShouldTerminate: true)
         if status == 127, Date.now.timeIntervalSince(started) < 2 {
             let alert = NSAlert()
@@ -60,17 +75,6 @@ import MatrixCore
             alert.runModal()
         }
         NSApp.terminate(nil)
-    }
-
-    private func handle(_ event: TerminalEvent) {
-        switch event {
-        case .title(let title): window.title = title.isEmpty ? name : title
-        case .copy(let text): NSPasteboard.general.setText(text)
-        case .commandEnded: break
-        case .bell:
-            NSSound.beep()
-            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-        }
     }
 
     private var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Terminal" }
@@ -89,9 +93,17 @@ import MatrixCore
                 item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(),
                 item("Quit \(name)", #selector(NSApplication.terminate(_:)), "q"),
             ]),
+            ("Shell", [
+                item("New Tab", #selector(TerminalView.newTab(_:)), "t"),
+                item("Split", #selector(TerminalView.splitPane(_:)), "d"),
+                item("Split Down", #selector(TerminalView.splitPaneDown(_:)), "D"), .separator(),
+                item("Close", #selector(TerminalView.closePane(_:)), "w"),
+            ]),
             ("Edit", [
                 item("Copy", #selector(TerminalView.copy(_:)), "c"), item("Paste", #selector(TerminalView.paste(_:)), "v"),
-                item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
+                item("Select All", #selector(NSResponder.selectAll(_:)), "a"), .separator(),
+                item("Find…", #selector(TerminalView.find(_:)), "f"), item("Find Next", #selector(TerminalView.findNext(_:)), "g"),
+                item("Find Previous", #selector(TerminalView.findPrevious(_:)), "G"),
             ]),
             ("View", [
                 item("Clear", #selector(TerminalView.clearScreen(_:)), "k"), .separator(),
@@ -104,9 +116,16 @@ import MatrixCore
                 .separator(), item("Original Colours", #selector(TerminalView.toggleOriginalColors(_:))),
             ]),
             ("Window", [
-                item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))),
-                item("Close", #selector(NSWindow.performClose(_:)), "w"),
-            ]),
+                item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))), .separator(),
+                item("Next Tab", #selector(TerminalView.nextTab(_:)), "]", [.command, .shift]),
+                item("Previous Tab", #selector(TerminalView.previousTab(_:)), "[", [.command, .shift]),
+                item("Next Pane", #selector(TerminalView.nextPane(_:)), "\u{F703}", [.command, .option]),
+                item("Previous Pane", #selector(TerminalView.previousPane(_:)), "\u{F702}", [.command, .option]), .separator(),
+            ] + (0..<9).map {
+                let i = item("Tab \($0 + 1)", #selector(TerminalView.chooseTab(_:)), "\($0 + 1)")
+                i.tag = $0
+                return i
+            }),
         ]
         let bar = NSMenu()
         for (title, items) in sections {

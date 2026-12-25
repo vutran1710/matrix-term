@@ -1,0 +1,123 @@
+// The strips around the terminal, in the lab's look: the tabs in the title bar and the find bar.
+import AppKit
+
+private func srgb(_ hex: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+}
+
+private let ink = srgb(0xD6FFE8), muted = srgb(0x7FA891), selected = srgb(0x12301F)
+
+private final class BarButton: NSButton {
+    private let run: () -> Void
+
+    init(_ title: String, selected isSelected: Bool = false, help: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(frame: .zero)
+        let shorten = NSMutableParagraphStyle()
+        shorten.lineBreakMode = .byTruncatingTail
+        shorten.alignment = .center
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .paragraphStyle: shorten,
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: isSelected ? ink : muted,
+        ])
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = isSelected ? selected.cgColor : nil
+        toolTip = help
+        refusesFirstResponder = true  // typing always goes to the terminal
+        target = self
+        action = #selector(pressed)
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24, height: 24) }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func pressed() { run() }
+}
+
+final class TabBar: NSView {
+    var select: (Int) -> Void = { _ in }
+    var newTab: () -> Void = {}
+    var split: () -> Void = {}
+    private let tabs = NSStackView(), actions = NSStackView()
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 32))
+        for stack in [tabs, actions] {
+            stack.spacing = 4
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+        }
+        tabs.distribution = .fillEqually  // so every tab stays reachable when space runs out
+        NSLayoutConstraint.activate([
+            tabs.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            tabs.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
+            actions.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+        ])
+        actions.addArrangedSubview(BarButton("New tab", help: "New tab (⌘T)") { [unowned self] in newTab() })
+        actions.addArrangedSubview(BarButton("Split", help: "Split pane (⌘D)") { [unowned self] in split() })
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ titles: [String], current: Int) {
+        tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (i, title) in titles.enumerated() {
+            // Shells announce "user@host:folder"; the folder is what tells tabs apart.
+            let name = title.replacing(#/^[^@\s]+@[^:\s]+:/#, with: "")
+            let tab = BarButton(name.isEmpty ? title : name, selected: i == current, help: i < 9 ? "\(title) (⌘\(i + 1))" : title) { [unowned self] in select(i) }
+            tab.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            tab.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
+            tabs.addArrangedSubview(tab)
+        }
+    }
+}
+
+final class FindBar: NSView, NSSearchFieldDelegate {
+    /// Called with the text and whether to walk back towards newer matches. Returns the text for the counter.
+    var find: (String, Bool) async -> String = { _, _ in "" }
+    var closed: () -> Void = {}
+    private let field = NSSearchField(), count = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 36))
+        wantsLayer = true
+        layer?.backgroundColor = srgb(0x07130D).cgColor
+        layer?.borderColor = srgb(0x1D5A38).cgColor
+        layer?.borderWidth = 1
+        layer?.cornerRadius = 6
+        field.frame = NSRect(x: 8, y: 7, width: 200, height: 22)
+        field.placeholderString = "Find"
+        field.delegate = self
+        count.frame = NSRect(x: 214, y: 9, width: 80, height: 17)
+        count.textColor = muted
+        count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        addSubview(field)
+        addSubview(count)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func focus() { window?.makeFirstResponder(field) }
+
+    func next(backwards: Bool) {
+        let text = field.stringValue
+        guard !text.isEmpty else { return count.stringValue = "" }
+        Task { count.stringValue = await find(text, backwards) }
+    }
+
+    func controlTextDidChange(_: Notification) { next(backwards: false) }
+
+    func control(_: NSControl, textView _: NSTextView, doCommandBy command: Selector) -> Bool {
+        switch command {
+        case #selector(insertNewline(_:)): next(backwards: NSEvent.modifierFlags.contains(.shift))
+        case #selector(cancelOperation(_:)): closed()
+        default: return false
+        }
+        return true
+    }
+}

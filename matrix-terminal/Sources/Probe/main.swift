@@ -71,7 +71,7 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
         view.inputContext?.selectedKeyboardInputSource = rest.isEmpty ? nil : rest
         print("source", view.inputContext?.selectedKeyboardInputSource ?? "nil")
     case "menu":
-        for item in NSApp.mainMenu!.items { if let i = item.submenu?.indexOfItem(withTitle: rest), i >= 0 { item.submenu!.performActionForItem(at: i) } }
+        for item in NSApp.mainMenu!.items { if let i = item.submenu?.item(withTitle: rest) { NSApp.sendAction(i.action!, to: view, from: i) } }
     case "hide": NSApp.hide(nil)
     case "show": NSApp.activate()
     case "quit": quit()

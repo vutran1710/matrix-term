@@ -18,9 +18,14 @@ final class Renderer {
     }
 
     private struct Uniforms {
-        var background, cursorColor: SIMD4<Float>
-        var place, grid, cursor: SIMD4<Int32>
-        var time, pane, trail, tune, more: SIMD4<Float>
+        var background: SIMD4<Float>
+        var place, grid, count, more: SIMD4<Int32>
+        var time, tune, zoom, view: SIMD4<Float>
+    }
+
+    private struct GPUPane {
+        var area, data: SIMD4<Int32>
+        var state, trail, cursor, shape: SIMD4<Float>
     }
 
     private struct GPUZone {
@@ -28,13 +33,13 @@ final class Renderer {
     }
 
     let device = MTLCreateSystemDefaultDevice()!
-    var tint = Tint.world { didSet { uploaded = nil } }
-    private(set) var atlas: GlyphAtlas { didSet { uploaded = nil } }
+    var tint = Tint.world { didSet { encoded = [:] } }
+    private(set) var atlas: GlyphAtlas { didSet { encoded = [:] } }
 
     private let commands: MTLCommandQueue
     private let glowPass, scenePass, downPass, blurPass, addPass: MTLRenderPipelineState
-    private var cells: MTLBuffer?
-    private var uploaded: (version: Int, epoch: Double)?
+    /// Each pane's cells as last encoded, so only panes that changed are done again.
+    private var encoded: [Int: (version: Int, epoch: Double, cells: [GPUCell])] = [:]
     /// Frames handed over but not on screen yet. Asking for a fourth would block the main thread, and with it typing.
     private let queued = OSAllocatedUnfairLock(initialState: 0)
     private var glow, sharp, soft, spare: MTLTexture?
@@ -68,26 +73,43 @@ final class Renderer {
     var isBusy: Bool { queued.withLock { $0 >= 3 } }
 
     /// Returns false if no drawable was free, so the caller has to try again.
-    func draw(_ world: World, _ s: Snapshot, into layer: CAMetalLayer, focused: Bool, presented: ((CFTimeInterval) -> Void)?) -> Bool {
+    func draw(_ world: World, into layer: CAMetalLayer, focused: Bool, presented: ((CFTimeInterval) -> Void)?) -> Bool {
         // Shader times are 32-bit floats, so they count from a recent moment instead of from the start.
         let epoch = (world.time / 1024).rounded(.down) * 1024
-        if uploaded?.version != world.version || uploaded?.epoch != epoch {
+        let panes = world.scene.panes + (world.zoom?.leaving.panes ?? [])
+        if !panes.allSatisfy({ encode($0, epoch: epoch) }) {
             // Frames in flight still read the old tiles, so a full atlas is replaced, not emptied.
-            if !upload(world.grid, s, epoch: epoch) {
-                atlas = GlyphAtlas(device: device, pixelSize: atlas.pixelSize)
-                _ = upload(world.grid, s, epoch: epoch)
-            }
-            uploaded = (world.version, epoch)
+            atlas = GlyphAtlas(device: device, pixelSize: atlas.pixelSize)
+            _ = panes.allSatisfy { encode($0, epoch: epoch) }
         }
+        encoded = encoded.filter { id, _ in panes.contains { $0.id == id } }
+
         let asked = CACurrentMediaTime()
-        guard let cells, let drawable = layer.nextDrawable(), let buffer = commands.makeCommandBuffer() else { return false }
+        guard let drawable = layer.nextDrawable(), let buffer = commands.makeCommandBuffer() else { return false }
         Stats.shared?.blocked(CACurrentMediaTime() - asked)
         let motion = world.motion, target = drawable.texture
-        var u = uniforms(world, s, epoch: epoch, focused: focused, scale: Float(layer.contentsScale))
+        let inset = Int32((Float(Self.padding) * Float(layer.contentsScale)).rounded())
+        let cols = (target.width - 2 * Int(inset)) / atlas.cellWidth, rows = (target.height - 2 * Int(inset)) / atlas.cellHeight
+        guard cols > 0, rows > 0 else { return false }
+        let now = gpuScene(world.scene, world, focused: focused), left = gpuScene(world.zoom?.leaving ?? World.Scene(), world, focused: false)
+        var u = Uniforms(
+            background: float(world.scene.active?.shown.background ?? Theme.background),
+            place: SIMD4(inset, inset, Int32(atlas.cellWidth), Int32(atlas.cellHeight)),
+            grid: SIMD4(Int32(cols), Int32(rows), Int32(CellGrid.overscan), Int32(atlas.thickness)),
+            count: SIMD4(Int32(world.scene.panes.count), Int32(world.scene.lines.count),
+                         Int32(world.zoom?.leaving.panes.count ?? 0), Int32(world.zoom?.leaving.lines.count ?? 0)),
+            more: SIMD4(Int32(atlas.baseline), Int32(world.zones.count), 0, 0),
+            time: SIMD4(Float(world.time - epoch), Float(world.rainTime.truncatingRemainder(dividingBy: 16384)), Float(world.rain), Float(world.idle)),
+            tune: SIMD4(Float(motion.drip / 100), Float(motion.bind / 100), Float(motion.rglow / 100), Float(layer.contentsScale)),
+            zoom: world.zoom.map { SIMD4($0.back ? 2 : 1, Float((world.time - $0.start) / $0.duration), Float($0.focus.x), Float($0.focus.y)) } ?? .zero,
+            view: SIMD4(Float(target.width), Float(target.height),
+                        motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink))
+        )
         var keys = (0..<12).map { i -> SIMD4<Float> in
             guard i < world.drops.count, world.time >= world.drops[i].start else { return SIMD4(0, 0, -1, 0) }
             let k = world.drops[i]
-            return SIMD4(Float(k.x), Float(k.y), Float(world.time - k.start), 0)
+            guard let area = world.scene.panes.first(where: { $0.id == k.pane })?.area else { return SIMD4(0, 0, -1, 0) }
+            return SIMD4(Float(k.x) + Float(area.x), Float(k.y) + Float(area.y), Float(world.time - k.start), Float(k.pane))
         }
         var zones = (0..<2).map { i -> GPUZone in
             guard i < world.zones.count else { return GPUZone(area: .zero, light: .zero) }
@@ -108,9 +130,12 @@ final class Renderer {
             e.endEncoding()
         }
 
-        fit(&glow, s.cols, s.rows * 2, .rgba8Unorm)
+        fit(&glow, cols, rows * 2, .rgba8Unorm)
         if motion.rglow > 0, world.rain > 0 || world.idle > 0 {
-            pass(glowPass, to: glow!) { $0.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0) }
+            pass(glowPass, to: glow!) {
+                $0.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+                $0.setFragmentBytes(now.panes, length: now.panes.count * MemoryLayout<GPUPane>.stride, index: 5)
+            }
         }
         let blooms = motion.glow > 0
         if blooms {
@@ -120,7 +145,11 @@ final class Renderer {
         }
         pass(scenePass, to: blooms ? sharp! : target) { e in
             e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
-            e.setFragmentBuffer(cells, offset: 0, index: 1)
+            for (tab, first) in [(now, (1, 5, 6)), (left, (7, 8, 9))] {
+                e.setFragmentBuffer(tab.cells, offset: 0, index: first.0)
+                e.setFragmentBytes(tab.panes, length: tab.panes.count * MemoryLayout<GPUPane>.stride, index: first.1)
+                e.setFragmentBytes(tab.lines, length: tab.lines.count * MemoryLayout<SIMD4<Int32>>.stride, index: first.2)
+            }
             e.setFragmentBytes(&keys, length: keys.count * MemoryLayout<SIMD4<Float>>.stride, index: 2)
             e.setFragmentBytes(&zones, length: zones.count * MemoryLayout<GPUZone>.stride, index: 3)
             e.setFragmentBytes(atlas.rain, length: atlas.rain.count * 4, index: 4)
@@ -174,34 +203,45 @@ final class Renderer {
         texture = device.makeTexture(descriptor: d)
     }
 
-    private func uniforms(_ w: World, _ s: Snapshot, epoch: Double, focused: Bool, scale: Float) -> Uniforms {
-        let inset = Int32((Float(Self.padding) * scale).rounded()), m = w.motion
-        var u = Uniforms(
-            background: float(s.background), cursorColor: float(s.cursor?.color ?? Theme.cursor),
-            place: SIMD4(inset, inset, Int32(atlas.cellWidth), Int32(atlas.cellHeight)),
-            grid: SIMD4(Int32(s.cols), Int32(s.rows), Int32(CellGrid.overscan), Int32(atlas.thickness)),
-            cursor: SIMD4(0, 1, Int32(atlas.baseline), Int32(w.zones.count)),
-            time: SIMD4(Float(w.time - epoch), Float(w.rainTime.truncatingRemainder(dividingBy: 16384)), Float(w.rain), Float(w.idle)),
-            pane: SIMD4(Float(w.scroll), focused ? 1 : 0.5, Float(w.clearing), s.cursor == nil ? 0 : 1),
-            trail: SIMD4(Float(w.cursorTail.x), Float(w.cursorTail.y + w.scroll), Float(w.cursorHead.x), Float(w.cursorHead.y + w.scroll)),
-            tune: SIMD4(Float(m.drip / 100), Float(m.bind / 100), Float(m.rglow / 100), scale),
-            more: SIMD4(Float(w.rowsScrolled), focused ? Float(w.blink) : 1, 0, 0)
-        )
-        if let c = s.cursor {
-            u.cursor.x = switch c.shape {
-            case .block, .hollow: 1
-            case .bar: 2
-            case .underline: 3
+    /// The buffers for one tab. Never empty, because Metal wants something bound even when the count is zero.
+    private func gpuScene(_ scene: World.Scene, _ w: World, focused: Bool) -> (cells: MTLBuffer, panes: [GPUPane], lines: [SIMD4<Int32>]) {
+        var cells: [GPUCell] = []
+        let panes = scene.panes.map { p -> GPUPane in
+            let first = cells.count, corner = SIMD2(Double(p.area.x), Double(p.area.y)) * w.cell + SIMD2(0, p.scroll)
+            cells += encoded[p.id]?.cells ?? []
+            let tail = p.cursorTail + corner, head = p.cursorHead + corner, active = p === scene.active
+            var gpu = GPUPane(
+                area: SIMD4(Int32(p.area.x), Int32(p.area.y), Int32(p.area.width), Int32(p.area.height)),
+                data: SIMD4(Int32(first), Int32(p.grid.cols), Int32(p.grid.rows), Int32(p.id)),
+                state: SIMD4(Float(p.scroll), Float(p.focus), Float(p.clearing(at: w.time, w.motion)), Float(p.glitch(at: w.time, w.motion))),
+                trail: SIMD4(Float(tail.x), Float(tail.y), Float(head.x), Float(head.y)),
+                cursor: .zero, shape: SIMD4(1, 1, Float(p.rowsScrolled), 0)
+            )
+            if let c = p.shown.cursor {
+                gpu.cursor = float(c.color)
+                gpu.cursor.w = active && focused ? 1 : 0.4
+                gpu.shape.x = switch c.shape {
+                case .block, .hollow: 1
+                case .bar: 2
+                case .underline: 3
+                }
+                if p.shown.cells[c.y * p.shown.cols + c.x].flags.contains(.wide) { gpu.shape.y = 2 }
             }
-            if s.cells[c.y * s.cols + c.x].flags.contains(.wide) { u.cursor.y = 2 }
+            return gpu
         }
-        return u
+        let none = GPUCell(glyph: 0, fg: 0, bg: 0, line: 0, was: 0, wasFg: 0, start: 0, duration: 1, heat: 0, flags: 0)
+        if cells.isEmpty { cells = [none] }
+        let empty = GPUPane(area: .zero, data: .zero, state: .zero, trail: .zero, cursor: .zero, shape: .zero)
+        return (device.makeBuffer(bytes: cells, length: cells.count * MemoryLayout<GPUCell>.stride)!, panes.isEmpty ? [empty] : panes,
+                scene.lines.isEmpty ? [.zero] : scene.lines.map { SIMD4(Int32($0.x), Int32($0.y), Int32($0.width), Int32($0.height)) })
     }
 
     /// Returns false if the atlas ran out of room.
-    private func upload(_ grid: CellGrid, _ s: Snapshot, epoch: Double) -> Bool {
+    private func encode(_ pane: Pane, epoch: Double) -> Bool {
+        if let done = encoded[pane.id], done.version == pane.version, done.epoch == epoch { return true }
+        let s = pane.shown
         var out: [GPUCell] = []
-        out.reserveCapacity(grid.cells.count)
+        out.reserveCapacity(pane.grid.cells.count)
         // Neighbouring cells nearly always share colours, so remembering one answer saves most of the work.
         var last: (fg: RGB, bg: RGB?, out: (fg: UInt32, bg: UInt32))?
         func colors(_ c: Cell) -> (fg: UInt32, bg: UInt32) {
@@ -211,7 +251,7 @@ final class Renderer {
             last = (c.fg, c.bg, packed)
             return packed
         }
-        for cell in grid.cells {
+        for cell in pane.grid.cells {
             let now = cell.now, was = cell.was
             guard let glyph = atlas.slot(for: now.glyph, flags: now.flags, text: { s.text(of: now.glyph) }),
                   let old = atlas.slot(for: was.glyph, flags: was.flags, text: { s.text(of: was.glyph) }) else { return false }
@@ -226,7 +266,7 @@ final class Renderer {
                                was: old, wasFg: was.glyph == 0 ? c.fg : colors(was).fg,
                                start: Float(max(cell.start - epoch, -1000)), duration: Float(cell.duration), heat: Float(cell.heat), flags: flags))
         }
-        cells = out.isEmpty ? nil : device.makeBuffer(bytes: out, length: out.count * MemoryLayout<GPUCell>.stride)
+        encoded[pane.id] = (pane.version, epoch, out)
         return true
     }
 

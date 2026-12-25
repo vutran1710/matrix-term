@@ -3,7 +3,7 @@
 @testable import MatrixCore
 import Testing
 
-private let motion = Motion(zone: 0, rglow: 0, drip: 0, bind: 0, boot: 0, flash: 400, glide: 0, decode: 200, stagger: 0, scroll: 100,
+private let motion = Motion(zone: 0, rglow: 0, drip: 0, bind: 0, boot: 0, flash: 400, glide: 0, decode: 200, stagger: 0, scroll: 100, tab: 0, split: 0,
                             clear: 800, err: 0, idle: 0, rain: 0, react: 0, glow: 0)
 
 /// Row ids default to the line number, as if nothing had scrolled.
