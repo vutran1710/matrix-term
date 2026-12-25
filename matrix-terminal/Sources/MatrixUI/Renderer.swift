@@ -20,7 +20,12 @@ final class Renderer {
     private struct Uniforms {
         var background: SIMD4<Float>
         var place, grid, count, more: SIMD4<Int32>
-        var time, tune, zoom, view: SIMD4<Float>
+        var time, tune, zoom, view, door: SIMD4<Float>
+    }
+
+    private struct GPUAgent {
+        var area, data: SIMD4<Int32>
+        var look, more: SIMD4<Float>
     }
 
     private struct GPUPane {
@@ -91,20 +96,23 @@ final class Renderer {
         let inset = Int32((Float(Self.padding) * Float(layer.contentsScale)).rounded())
         let cols = (target.width - 2 * Int(inset)) / atlas.cellWidth, rows = (target.height - 2 * Int(inset)) / atlas.cellHeight
         guard cols > 0, rows > 0 else { return false }
-        let now = gpuScene(world.scene, world, focused: focused), left = gpuScene(world.zoom?.leaving ?? World.Scene(), world, focused: false)
+        let now = gpuScene(world.scene, world, focused: focused)
+        let left = gpuScene(world.zoom?.leaving ?? World.Scene(), world, focused: false)
         var u = Uniforms(
             background: float(world.scene.active?.shown.background ?? Theme.background),
             place: SIMD4(inset, inset, Int32(atlas.cellWidth), Int32(atlas.cellHeight)),
             grid: SIMD4(Int32(cols), Int32(rows), Int32(CellGrid.overscan), Int32(atlas.thickness)),
             count: SIMD4(Int32(world.scene.panes.count), Int32(world.scene.lines.count),
                          Int32(world.zoom?.leaving.panes.count ?? 0), Int32(world.zoom?.leaving.lines.count ?? 0)),
-            more: SIMD4(Int32(atlas.baseline), Int32(world.zones.count), Int32(world.dim * 100), 0),
+            more: SIMD4(Int32(atlas.baseline), Int32(world.zones.count), Int32(world.dim * 100), Int32(world.agents.windows.count)),
             time: SIMD4(Float(world.time - epoch), Float(world.rainTime.truncatingRemainder(dividingBy: 16384)), Float(world.rain), Float(world.idle)),
             tune: SIMD4(Float(motion.drip / 100), Float(motion.bind / 100), Float(motion.rglow / 100), Float(layer.contentsScale)),
-            zoom: world.zoom.map { SIMD4($0.back ? 2 : 1, Float((world.time - $0.start) / $0.duration), Float($0.focus.x), Float($0.focus.y)) } ?? .zero,
+            zoom: world.zoom.map { SIMD4($0.back ? 2 : 1, Float((world.time - $0.start) / $0.duration), Float($0.center.x), Float($0.center.y)) } ?? .zero,
             view: SIMD4(Float(target.width), Float(target.height),
-                        motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink))
+                        motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink)),
+            door: world.zoom.map { SIMD4(Float($0.size.x), Float($0.size.y), 0, 0) } ?? .zero
         )
+        let agents = gpuAgents(world.agents, epoch: epoch)
         var keys = (0..<12).map { i -> SIMD4<Float> in
             guard i < world.drops.count, world.time >= world.drops[i].start else { return SIMD4(0, 0, -1, 0) }
             let k = world.drops[i]
@@ -152,6 +160,8 @@ final class Renderer {
             }
             e.setFragmentBytes(&keys, length: keys.count * MemoryLayout<SIMD4<Float>>.stride, index: 2)
             e.setFragmentBytes(&zones, length: zones.count * MemoryLayout<GPUZone>.stride, index: 3)
+            e.setFragmentBuffer(agents.cells, offset: 0, index: 10)
+            e.setFragmentBytes(agents.windows, length: agents.windows.count * MemoryLayout<GPUAgent>.stride, index: 11)
             e.setFragmentBytes(atlas.rain, length: atlas.rain.count * 4, index: 4)
             e.setFragmentTexture(atlas.mono, index: 0)
             e.setFragmentTexture(atlas.color, index: 1)
@@ -229,12 +239,34 @@ final class Renderer {
             }
             return gpu
         }
-        let none = GPUCell(glyph: 0, fg: 0, bg: 0, line: 0, was: 0, wasFg: 0, start: 0, duration: 1, heat: 0, flags: 0)
-        if cells.isEmpty { cells = [none] }
+        if cells.isEmpty { cells = [Self.noCell] }
         let empty = GPUPane(area: .zero, data: .zero, state: .zero, trail: .zero, cursor: .zero, shape: .zero)
         return (device.makeBuffer(bytes: cells, length: cells.count * MemoryLayout<GPUCell>.stride)!, panes.isEmpty ? [empty] : panes,
                 scene.lines.isEmpty ? [.zero] : scene.lines.map { SIMD4(Int32($0.x), Int32($0.y), Int32($0.width), Int32($0.height)) })
     }
+
+    private func gpuAgents(_ deck: AgentDeck, epoch: Double) -> (cells: MTLBuffer, windows: [GPUAgent]) {
+        var cells: [GPUCell] = []
+        let windows = deck.windows.map { w -> GPUAgent in
+            let box = w.box ?? CellRect(x: 0, y: 0, width: 0, height: 0), first = cells.count
+            for (i, cell) in w.grid.cells.enumerated() where i >= CellGrid.overscan * w.grid.cols {
+                let part = AgentPanel.Part(rawValue: cell.now.glyph), was = AgentPanel.Part(rawValue: cell.was.glyph)
+                func slot(_ glyph: MatrixCore.GlyphID) -> UInt32 { atlas.slot(for: glyph, flags: []) { String(Character(Unicode.Scalar(glyph) ?? " ")) } ?? 0 }
+                // Robot parts are drawn with the rain's glyphs, so they have none of their own.
+                let kind: UInt32 = part.map { 16 | [.inside: 0, .shell: 1, .lit: 2][$0]! << 5 } ?? 0
+                cells.append(GPUCell(glyph: part == nil ? slot(cell.now.glyph) : 0, fg: pack(cell.now.fg), bg: 0, line: 0,
+                                     was: was == nil ? slot(cell.was.glyph) : 0, wasFg: pack(cell.was.fg), start: Float(max(cell.start - epoch, -1000)),
+                                     duration: Float(cell.duration), heat: Float(cell.heat), flags: UInt32(cell.mode.rawValue) << 8 | kind))
+            }
+            return GPUAgent(area: SIMD4(Int32(box.x), Int32(box.y), Int32(box.width), Int32(box.height)), data: SIMD4(Int32(first), Int32(w.grid.cols), 0, 0),
+                            look: SIMD4(Float(w.clock), Float(w.alert), Float(w.red), Float(w.flash)), more: SIMD4(Float(w.open), 0, 0, 0))
+        }
+        if cells.isEmpty { cells = [Self.noCell] }
+        return (device.makeBuffer(bytes: cells, length: cells.count * MemoryLayout<GPUCell>.stride)!,
+                windows.isEmpty ? [GPUAgent(area: .zero, data: .zero, look: .zero, more: .zero)] : windows)
+    }
+
+    private static let noCell = GPUCell(glyph: 0, fg: 0, bg: 0, line: 0, was: 0, wasFg: 0, start: 0, duration: 1, heat: 0, flags: 0)
 
     /// Returns false if the atlas ran out of room.
     private func encode(_ pane: Pane, epoch: Double) -> Bool {

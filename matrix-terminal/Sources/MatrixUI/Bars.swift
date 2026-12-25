@@ -1,5 +1,6 @@
 // The strips around the terminal, in the lab's look: the tabs in the title bar and the find bar.
 import AppKit
+import MatrixCore
 
 private func srgb(_ hex: Int) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
@@ -10,16 +11,17 @@ private let ink = srgb(0xD6FFE8), muted = srgb(0x7FA891), selected = srgb(0x1230
 private final class BarButton: NSButton {
     private let run: () -> Void
 
-    init(_ title: String, selected isSelected: Bool = false, help: String, _ run: @escaping () -> Void) {
+    init(_ title: String, selected isSelected: Bool = false, help: String, mark: NSColor? = nil, _ run: @escaping () -> Void) {
         self.run = run
         super.init(frame: .zero)
         let shorten = NSMutableParagraphStyle()
         shorten.lineBreakMode = .byTruncatingTail
         shorten.alignment = .center
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .paragraphStyle: shorten,
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: isSelected ? ink : muted,
-        ])
+        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), text = NSMutableAttributedString()
+        if let mark { text.append(NSAttributedString(string: "■ ", attributes: [.font: font, .foregroundColor: mark])) }
+        text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: isSelected ? ink : muted]))
+        text.addAttribute(.paragraphStyle, value: shorten, range: NSRange(location: 0, length: text.length))
+        attributedTitle = text
         isBordered = false
         wantsLayer = true
         layer?.backgroundColor = isSelected ? selected.cgColor : nil
@@ -63,16 +65,26 @@ final class TabBar: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ titles: [String], current: Int) {
+    /// A tab with an agent carries a small square in the colour of its state.
+    func show(_ items: [(title: String, state: AgentRun.State?)], current: Int) {
         tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (i, title) in titles.enumerated() {
+        for (i, (title, state)) in items.enumerated() {
             // Shells announce "user@host:folder"; the folder is what tells tabs apart.
             let name = title.replacing(#/^[^@\s]+@[^:\s]+:/#, with: "")
-            let tab = BarButton(name.isEmpty ? title : name, selected: i == current, help: i < 9 ? "\(title) (⌘\(i + 1))" : title) { [unowned self] in select(i) }
+            let tab = BarButton(name.isEmpty ? title : name, selected: i == current, help: (state.map { "\(title), \(AgentPanel.label($0))" } ?? title) + (i < 9 ? " (⌘\(i + 1))" : ""), mark: state.map(color)) { [unowned self] in select(i) }
             tab.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             tab.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
             tabs.addArrangedSubview(tab)
         }
+    }
+}
+
+private func color(_ state: AgentRun.State) -> NSColor {
+    switch state {
+    case .working, .thinking, .finished: srgb(0x73FF9E)
+    case .quiet, .ready: muted
+    case .waiting: .white
+    case .failed: srgb(0xFF5447)
     }
 }
 

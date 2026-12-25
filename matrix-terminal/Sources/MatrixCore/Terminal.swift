@@ -37,6 +37,7 @@ public enum TerminalEvent: Sendable {
     case copy(String)
     /// A command ended, as told by shells that mark their prompts. nil when the shell gave no status.
     case commandEnded(status: Int32?)
+    case agent(AgentMessage)
 }
 
 public final class Terminal {
@@ -606,6 +607,15 @@ public final class Terminal {
             Terminal.from(me).onEvent(.commandEnded(status: event.pointee.has_exit_code ? event.pointee.exit_code : nil))
         }
         callback(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, prompt)
+
+        let unknown: GhosttyTerminalUnknownSequenceFn = { _, me, sequence in
+            guard let sequence, sequence.pointee.tag == GHOSTTY_TERMINAL_UNKNOWN_SEQUENCE_OSC, !sequence.pointee.value.osc.truncated else { return }
+            let content = sequence.pointee.value.osc.content
+            let text = String(decoding: UnsafeBufferPointer(start: content.ptr, count: content.len), as: UTF8.self)
+            if let message = AgentMessage(osc: text) { Terminal.from(me).onEvent(.agent(message)) }
+        }
+        callback(GHOSTTY_TERMINAL_OPT_UNKNOWN_SEQUENCE, unknown)
+        set(GHOSTTY_TERMINAL_OPT_UNKNOWN_MAX_BYTES, 2048)
 
         let size: GhosttyTerminalSizeFn = { _, me, out in
             let s = Terminal.from(me).size

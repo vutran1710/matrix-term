@@ -14,12 +14,13 @@ public struct ShellCommand: Sendable {
         (self.path, self.arguments, self.environment, self.directory) = (path, arguments, environment, directory)
     }
 
-    /// The person's own shell, started the way Terminal.app starts it.
-    public static func login(from inherited: [String: String] = ProcessInfo.processInfo.environment) -> ShellCommand {
+    /// The person's own shell, started the way Terminal.app starts it. `integration` is the folder with our shell
+    /// scripts, which add `@agent`; `agents` is where agent runs leave their status.
+    public static func login(integration: URL, agents: URL, from inherited: [String: String] = ProcessInfo.processInfo.environment) -> ShellCommand {
         let user = getpwuid(getuid())!.pointee
         let shell = String(cString: user.pw_shell), home = String(cString: user.pw_dir)
         // Leftovers of whatever launched the app would mislead programs about where they run.
-        let foreign = ["TERM", "ITERM_", "LC_TERMINAL", "CLAUDE", "TMUX", "COLORFGBG", "NO_COLOR", "SHLVL", "OLDPWD", "PWD"]
+        let foreign = ["TERM", "MATRIX_", "ITERM_", "LC_TERMINAL", "CLAUDE", "TMUX", "COLORFGBG", "NO_COLOR", "SHLVL", "OLDPWD", "PWD"]
         var env = inherited.filter { key, _ in !foreign.contains { key.hasPrefix($0) } }
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
@@ -33,7 +34,19 @@ public struct ShellCommand: Sendable {
             let own = Locale.current.identifier(.icu).prefix(5) + ".UTF-8"
             env["LANG"] = FileManager.default.fileExists(atPath: "/usr/share/locale/\(own)") ? String(own) : "en_US.UTF-8"
         }
-        return ShellCommand(path: shell, arguments: ["-" + (shell as NSString).lastPathComponent], environment: env, directory: home)
+        env["MATRIX_AGENT_DIR"] = agents.path
+        env["MATRIX_AGENT_HOOKS"] = integration.appendingPathComponent("agent-hooks.json").path
+        let name = (shell as NSString).lastPathComponent
+        var arguments = ["-" + name]
+        if name == "zsh" {
+            // zsh reads its first file from here; that file puts everything back and loads the person's own.
+            env["MATRIX_ZDOTDIR"] = env["ZDOTDIR"]
+            env["ZDOTDIR"] = integration.appendingPathComponent("zsh").path
+        } else if name == "bash" {
+            // A login bash cannot be given an extra file, so ours does what a login shell would.
+            arguments = ["bash", "--init-file", integration.appendingPathComponent("bash/init.bash").path, "-i"]
+        }
+        return ShellCommand(path: shell, arguments: arguments, environment: env, directory: home)
     }
 }
 
@@ -70,6 +83,10 @@ public final class TerminalSession: @unchecked Sendable {
     private let lock = NSLock()
     private var latest: Snapshot?
     private var stale = false
+    private var outputAt = 0.0
+
+    /// When the program last wrote something, on the clock of `ProcessInfo.systemUptime`.
+    public var lastOutput: TimeInterval { lock.withLock { outputAt } }
 
     public init(command: ShellCommand, size: GridSize, handlers: Handlers) throws {
         self.handlers = handlers
@@ -116,6 +133,7 @@ public final class TerminalSession: @unchecked Sendable {
                 guard total >= 1024, reader != nil, poll(&next, 1, 1) > 0 else { break }
             }
         }
+        if total > 0 { lock.withLock { outputAt = ProcessInfo.processInfo.systemUptime } }
         publish()
     }
 

@@ -35,7 +35,11 @@ public struct CellGrid: Sendable {
     /// A cell that changes again this soon is being repainted by a program, not written.
     static let settle = 0.15
 
-    public enum Cause: Sendable { case typing, output }
+    public enum Cause: Equatable, Sendable {
+        case typing, output
+        /// The app drew this itself. Changes show at once, except in one row that decodes.
+        case drawing(decoding: Int)
+    }
 
     public struct Change: Equatable, Sendable {
         /// Lines the content moved up; negative when it moved down.
@@ -88,7 +92,11 @@ public struct CellGrid: Sendable {
             for x in 0..<cols {
                 let i = (y + Self.overscan) * cols + x, new = s.cells[y * cols + x]
                 if new == cells[i].now { continue }
-                let typed = cause == .typing && y == s.cursor?.y
+                let typed = switch cause {
+                case .typing: y == s.cursor?.y
+                case .output: false
+                case .drawing(let row): y != row
+                }
                 put(new, at: i, x: x, y: y, time: t, effect: instant ? .cut : typed ? .type : t < freshUntil ? .fresh : .decode, motion)
             }
         }

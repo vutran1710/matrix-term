@@ -7,7 +7,7 @@ using namespace metal;
 struct Cell {
     uint glyph, fg, bg, line, was, wasFg;
     float start, duration, heat;
-    uint flags;  // 1 strike, 2 overline, 4 colour glyph, 8 selected; mode from bit 8
+    uint flags;  // 1 strike, 2 overline, 4 colour glyph, 8 selected, 16 robot part with its kind in bits 5 and 6; mode from bit 8
 };
 
 struct Uniforms {
@@ -15,11 +15,19 @@ struct Uniforms {
     int4 place;    // origin, cell size, in pixels
     int4 grid;     // columns, rows, rows kept above, line thickness
     int4 count;    // panes and lines of this tab, then of the one being left
-    int4 more;     // baseline, zones in use, dimming in percent
+    int4 more;     // baseline, zones in use, dimming in percent, agent windows
     float4 time;   // now, rain clock, rain strength, idle
     float4 tune;   // key drops, rain lights text, random glow, pixels per point
     float4 zoom;   // 0 none, 1 forwards, 2 back; progress; centre of the doorway
     float4 view;   // size in pixels, dividing lines' growth 0...1, cursor blink
+    float4 door;   // size of the doorway when the zoom starts
+};
+
+struct Agent {
+    int4 area;     // in cells
+    int4 data;     // first cell, columns
+    float4 look;   // own rain clock, alert, red, flash
+    float4 more;   // how far it has appeared
 };
 
 struct Pane {
@@ -338,13 +346,65 @@ static float4 shade(float2 g, bool live, thread const World &w) {
     return float4(c, own ? 0 : 1);
 }
 
+// An agent window lives on the terminal's grid: every part of it is a character, and the same rain falls through it.
+// Robot cells show the very glyph the rain has there; they just stay lit.
+static float3 agentWindow(float2 g, int i, constant Agent &a, const device Cell *cells, constant Pane *panes, thread const World &w) {
+    constant Uniforms &u = w.u;
+    float2 cell = w.cell, gc = floor(g / cell), f = g - gc * cell, c = gc - float2(a.area.xy), size = float2(a.area.zw);
+    int at = paneAt(gc, panes, u.count.x);
+    float2 rc = gc + float2(0, at >= 0 ? panes[at].shape.z : 0);
+    float alert = a.look.y, red = a.look.z, flash = a.look.w, T = u.time.x, amt = min(1.0, max(u.time.z, u.time.w));
+    float3 key = mix(GREEN, float3(1, .33, .28), red), hot = mix(HOT, float3(1, .78, .74), red), col = u.background.rgb;
+    float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12);
+    float2 rb = amt > .002 ? drops(rc, 3, .18 + .62 * amt, u.time.y) : 0;
+    float h = h1(gc.x * 1.3 + i * 31), per = 11 + 9 * h, q = fract((a.look.x * (6 + 8 * h) - c.y) / per + h * 5) * per;  // extra fall, driven by the agent's work
+    float own = exp(-q / 3) * step(.35, h), ownHead = step(q, 1.0) * step(.35, h);
+    float lit = max(rb.x * gain, own * .45), head = max(rb.y * gain, ownHead * .8), m = mask(rainGlyph(rc, 3, w), f, w);
+    const device Cell *k = cells + a.data.x + int(c.y) * a.data.y + int(c.x);
+
+    if (c.y < size.y - 2.5) {                // light spilling from the lit cells: eyes strong, shell soft
+        float eyes = 0, shell = 0;
+        for (int y = -1; y <= 1; y++) for (int x = -3; x <= 3; x++) {
+            float2 n = c + float2(x, y);
+            if (n.x < 1 || n.y < 1 || n.x > size.x - 2 || n.y > size.y - 4) continue;
+            uint part = cells[a.data.x + int(n.y) * a.data.y + int(n.x)].flags;
+            if (!(part & 16) || ((part >> 5) & 3) == 0) continue;
+            float2 d = (f - (float2(x, y) + .5) * cell) / cell.y;
+            float s = exp(-dot(d, d) * 4.5);
+            if (((part >> 5) & 3) == 2) eyes += s; else shell += s;
+        }
+        // It breathes, and beats when it needs you.
+        col += (key * (shell * .055 + eyes * .15) + hot * eyes * .035) * (.85 + .15 * sin(T * 2.2) + alert * .45 * sin(T * 5));
+    }
+    if (k->flags & 16) {
+        uint kind = (k->flags >> 5) & 3;
+        if (kind == 0) return col + key * m * .10;  // inside of the head
+        bool eye = kind == 2;
+        float fresh = exp(-max(T - k->start, 0.0) * 5) * .6;
+        float3 base = eye ? mix(rgb(k->fg), float3(1, .74, .68), red) : rgb(k->fg) * .92;
+        return col + mix(base, mix(HOT, float3(1, .82, .78), red), clamp(max(eye ? .75 : 0.0, max(fresh, max(lit * .4, head * .7))), 0.0, 1.0)) * m * (eye ? 1.6 : 1.15);
+    }
+    float occ = 0;
+    float4 t = text(k, c, f, occ, w);
+    bool edge = c.x < .5 || c.y < .5 || c.x > size.x - 1.5 || c.y > size.y - 1.5;
+    if (occ > .5 || t.a > 0) {
+        float pulse = edge ? max(alert * alert * (.5 + .5 * sin(T * 5)), flash) : 0;
+        float3 tc = edge ? mix(t.rgb, float3(1, .33, .28) * t.a, red) * 1.35 : t.rgb;
+        return col + mix(tc, HOT * t.a, clamp(max(lit * .5, pulse), 0.0, 1.0));
+    }
+    m *= c.y > size.y - 3.5 ? .12 : .6;      // keep the face, name and status readable
+    return col + mix(key * lit, hot * max(lit, head), min(1.0, head * 1.2)) * m;
+}
+
 fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffer(0)]], const device Cell *cells [[buffer(1)]],
                       constant Key *keys [[buffer(2)]], constant Zone *zones [[buffer(3)]], constant uint *rain [[buffer(4)]],
                       constant Pane *panes [[buffer(5)]], constant int4 *lines [[buffer(6)]],
                       const device Cell *leftCells [[buffer(7)]], constant Pane *leftPanes [[buffer(8)]], constant int4 *leftLines [[buffer(9)]],
+                      const device Cell *agentCells [[buffer(10)]], constant Agent *agents [[buffer(11)]],
                       texture2d<float> mono [[texture(0)]], texture2d<float> color [[texture(1)]], texture2d<float> glowing [[texture(2)]]) {
     float2 cell = float2(u.place.zw), g = position.xy - float2(u.place.xy);
     World now = {u, cells, panes, lines, u.count.x, u.count.y, keys, zones, rain, mono, color, glowing, cell};
+    float2 g0 = g;
     int at = paneAt(floor(g / cell), panes, u.count.x);
     float e = at >= 0 ? panes[at].state.w : 0;
     if (e > .004) {                          // error: bands of cells jump sideways in whole steps
@@ -356,18 +416,18 @@ fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffe
     else {                                   // zoom: the cursor opens into a glowing doorway, and the next tab is inside it
         World left = {u, leftCells, leftPanes, leftLines, u.count.z, u.count.w, keys, zones, rain, mono, color, glowing, cell};
         bool back = u.zoom.x > 1.5;
-        float2 res = u.view.xy, m = res * .5 - float2(u.place.xy), f = u.zoom.zw;
+        float2 res = u.view.xy, m = res * .5 - float2(u.place.xy), f = u.zoom.zw, door = u.door.xy;
         float p = clamp(u.zoom.y, 0.0, 1.0), z = 1 - pow(1 - pow(p, 1.25), 2.6), dpr = u.tune.w;
         if (back) z = 1 - z;                 // going back: the same move, reversed
-        float S = exp(z * log(res.y * 1.12 / cell.y));
+        float S = exp(z * log(res.y * 1.12 / door.y));
         float2 P = mix(f, m, smoothstep(0.0, .8, z)), q = g - P;
-        float2 H = float2(mix(cell.x / cell.y, res.x / res.y, smoothstep(.05, .75, z)), 1) * cell.y * S * .5, d2 = abs(q) - H;
+        float2 H = float2(mix(door.x / door.y, res.x / res.y, smoothstep(.05, .75, z)), 1) * door.y * S * .5, d2 = abs(q) - H;
         float inner = clamp(.5 - max(d2.x, d2.y), 0.0, 1.0);
         float3 A = u.background.rgb, B = A;
         if (inner < 1) A = mix(A, shade(f + q / S, back, back ? now : left).rgb, 1 - .7 * smoothstep(.2, .9, z));
         if (inner > 0) {
             float2 from = m + (g - mix(P, m, step(res.y * .5, H.y))) * max(1.0, res.y * .5 / H.y);
-            B = mix(GREEN * .75 + HOT * .25, shade(from, !back, back ? left : now).rgb, smoothstep(.22, .6, z));
+            B = mix((GREEN * .75 + HOT * .25) * (door.y > cell.y * 2 ? .3 : 1), shade(from, !back, back ? left : now).rgb, smoothstep(.22, .6, z));
         }
         c = float4(mix(A, B, inner), 1);
         float fade = 1 - smoothstep(.88, 1.0, z), lw = dpr * (1 + 2.5 * z), gw = cell.y * (.25 + 1.3 * z);
@@ -375,6 +435,15 @@ fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffe
             float2 e2 = abs(q) - H * (1 + float(i) * (.28 + .5 * z));
             float D = abs(length(max(e2, 0.0)) + min(max(e2.x, e2.y), 0.0)), s = i == 0 ? 1.0 : (i == 1 ? .34 : .15) * smoothstep(.05, .3, z);
             c.rgb += (HOT * (1 - smoothstep(lw * .5, lw * .5 + 1, D)) + GREEN * .7 * exp(-D / gw)) * s * fade;
+        }
+    }
+    for (int i = 0; i < u.more.w; i++) {     // agent windows float above every tab, and appear cell by cell
+        float2 gc = floor(g0 / cell), q = gc - float2(agents[i].area.xy), size = float2(agents[i].area.zw);
+        if (size.x < 1 || any(q < 0) || any(q >= size)) continue;
+        // While the camera dives through one, it makes way.
+        float there = u.zoom.x > 0 && u.door.y > cell.y * 2 ? pow(abs(2 * clamp(u.zoom.y, 0.0, 1.0) - 1), 3) : 1;
+        if (h2(gc + 7) * .7 + .3 * q.y / size.y < min(agents[i].more.x * 1.02, there)) {
+            c = float4(agentWindow(g0, i, agents[i], agentCells, panes, now) * (1 - .65 * float(u.more.z) / 100), 1);
         }
     }
     if (e > .004) c.rgb = mix(c.rgb, float3(1, .2, .16) * (dot(c.rgb, float3(.4)) + .05), min(1.0, e * .85));

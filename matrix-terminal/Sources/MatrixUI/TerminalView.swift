@@ -47,7 +47,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     init(size: NSSize) throws {
         presets = try Motion.load(from: resource("presets.json"))
-        world = World(motion: presets[Self.presetInUse]!)
+        world = World(motion: presets[Self.presetInUse]!, agents: try AgentDeck())
         renderer = Renderer(fontPixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
         super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
@@ -73,6 +73,12 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
             return r.count == 0 ? "no matches" : "\(r.index) of \(r.count)"
         }
         findBar.closed = { [unowned self] in endFind() }
+        world.lastOutput = { [unowned self] in panes[$0]?.session.lastOutput ?? 0 }
+        world.agents.needsPerson = { if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) } }
+        world.agents.changed = { [unowned self] in
+            tabsChanged()
+            redraw()
+        }
         applyLook()
         for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification),
                                (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange)] {
@@ -104,7 +110,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func open(area: CellRect, opening: Double) throws -> Pane {
         let id = nextID
         nextID += 1
-        let session = try TerminalSession(command: .login(), size: gridSize(area), handlers: .init(
+        let session = try TerminalSession(command: .login(integration: resource("shell"), agents: world.agents.folder), size: gridSize(area), handlers: .init(
             ready: { [weak self] in DispatchQueue.main.async { self?.snapshotReady(id) } },
             event: { [weak self] event in DispatchQueue.main.async { self?.handle(event, from: id) } },
             exited: { [weak self] status in DispatchQueue.main.async { self?.shellEnded(id, status) } }
@@ -118,6 +124,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     /// The current tab as the world draws it, with every pane sized to its share.
     private func scene() -> World.Scene {
+        (world.cols, world.rows) = (windowCells.width, windowCells.height)
         let tab = tabs[current], (areas, lines) = tab.tree.layout(in: windowCells)
         for (id, area) in areas {
             panes[id]!.area = area
@@ -126,28 +133,40 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         return World.Scene(panes: tab.tree.ids.map { panes[$0]! }, lines: lines, active: panes[tab.active])
     }
 
-    private func go(to index: Int, back: Bool? = nil) {
+    private func go(to index: Int, back: Bool? = nil, through box: CellRect? = nil) {
         guard tabs.indices.contains(index), index != current else { return }
         let back = back ?? (index < current)
         session.focus(false)
         current = index
-        arrive(back: back)
+        arrive(back: back, through: box)
+    }
+
+    /// Goes to the pane an agent runs in, through its window if that is on another tab.
+    private func visit(_ window: AgentWindow) {
+        guard let index = tabs.firstIndex(where: { $0.tree.ids.contains(window.pane) }) else { return }
+        if index == current { return activate(window.pane) }
+        tabs[index].active = window.pane
+        go(to: index, back: false, through: window.box)
     }
 
     /// The current tab has become another one: catch up with its shells, then travel there.
-    private func arrive(back: Bool) {
+    private func arrive(back: Bool, through box: CellRect? = nil) {
         endFind()
         marked = ""
         let scene = scene()
         scene.panes.forEach(collect)
-        world.cross(to: scene, back: back)
+        world.cross(to: scene, back: back, through: box)
         session.focus(isFocused)
         tabsChanged()
         redraw()
     }
 
     private func tabsChanged() {
-        tabBar.show(tabs.map { panes[$0.active]!.title.isEmpty ? "shell" : panes[$0.active]!.title }, current: current)
+        guard !tabs.isEmpty else { return }
+        tabBar.show(tabs.map { tab in
+            let title = panes[tab.active]!.title, agent = world.agents.window(for: tab.tree.ids)
+            return (title: agent?.run.name ?? (title.isEmpty ? "shell" : title), state: agent?.state)
+        }, current: current)
         titleChanged(pane.title)
     }
 
@@ -198,6 +217,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func remove(_ id: Int) {
         guard let index = tabs.firstIndex(where: { $0.tree.ids.contains(id) }) else { return }
         panes[id]!.session.close()
+        world.agents.paneClosed(id)
         guard let rest = tabs[index].tree.removing(id) else {
             guard tabs.count > 1 else { return }  // the window closes when the shell has ended
             tabs.remove(at: index)
@@ -249,6 +269,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         case .bell:
             NSSound.beep()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        case .agent(let message): world.agents.receive(message, from: id)
         case .commandEnded(let status):
             // 130 is Ctrl+C, which is a choice and not a failure.
             guard let status, status != 0, status != 130 else { return }
@@ -467,6 +488,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func keyDown(with event: NSEvent) {
         keyPressed = event.timestamp
         world.keyPressed()
+        world.agents.answered(in: pane.id)
         if keyMap[event.keyCode] == GHOSTTY_KEY_ENTER {
             world.submitLine()
             lastTyped = 0
@@ -550,10 +572,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
                          y: (p.y - Renderer.padding) * scale - Double(pane.area.y) * world.cell.y)
     }
 
+    /// The cell of the window's grid under the pointer.
+    private func windowCell(_ event: NSEvent) -> (x: Int, y: Int) {
+        let p = convert(event.locationInWindow, from: nil)
+        return (Int(((p.x - Renderer.padding) * scale / world.cell.x).rounded(.down)), Int(((p.y - Renderer.padding) * scale / world.cell.y).rounded(.down)))
+    }
+
     /// Mouse events go to the active pane, so a press or a turn of the wheel elsewhere has to move there first.
     private func activatePane(under event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        let x = Int(((p.x - Renderer.padding) * scale / world.cell.x).rounded(.down)), y = Int(((p.y - Renderer.padding) * scale / world.cell.y).rounded(.down))
+        let (x, y) = windowCell(event)
         if let hit = world.scene.panes.first(where: { $0.area.contains(x: x, y: y) }) { activate(hit.id) }
     }
 
@@ -573,6 +600,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        let (x, y) = windowCell(event)
+        if let agent = world.agents.window(atX: x, y: y) { return visit(agent) }
         activatePane(under: event)
         guard event.modifierFlags.contains(.command) else { return down(.left, event) }
         let at = point(event)

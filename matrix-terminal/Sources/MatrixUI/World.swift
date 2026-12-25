@@ -21,12 +21,15 @@ final class World {
     struct Zoom {
         var back: Bool
         var start, duration: Double
-        /// Where the doorway opens or closes: the centre of a cursor, in pixels.
-        var focus: SIMD2<Double>
+        /// Where the doorway opens or closes: a cursor or an agent window, in pixels.
+        var center, size: SIMD2<Double>
         var leaving: Scene
     }
 
+    let agents: AgentDeck
     var motion: Motion
+    /// Size of the window's grid, in cells.
+    var cols = 0, rows = 0
     /// Size of a cell in pixels.
     var cell = SIMD2(1.0, 1.0)
     private(set) var scene = Scene()
@@ -40,9 +43,12 @@ final class World {
     /// When the dividing lines started to grow.
     private(set) var linesStart = -100.0
 
+    /// When a pane, also one on another tab, last printed something.
+    var lastOutput: (Int) -> Double = { _ in 0 }
+
     private var energy = 0.0, busyUntil = 0.0, lastActivity = 0.0, lastKey = -10.0, nextZone = 1.5
 
-    init(motion: Motion) { self.motion = motion }
+    init(motion: Motion, agents: AgentDeck) { (self.motion, self.agents) = (motion, agents) }
 
     private var alternate: Bool { scene.active?.shown.alternateScreen ?? false }
 
@@ -56,15 +62,19 @@ final class World {
         busyUntil = max(busyUntil, time + motion.split / 1000)
     }
 
-    /// Crosses to another tab: forwards through this tab's cursor, or backwards out of the other's.
-    func cross(to new: Scene, back: Bool) {
+    /// Crosses to another tab: forwards through this tab's cursor or an agent window, or backwards out of the other's cursor.
+    func cross(to new: Scene, back: Bool, through box: CellRect? = nil) {
         let from = scene
         new.panes.forEach { $0.settle() }
         arrange(new)
         linesStart = -100
         guard motion.tab > 0, let door = (back ? new : from).active else { return }
-        let focus = SIMD2(Double(door.area.x), Double(door.area.y)) * cell + door.cursorHead + cell / 2
-        zoom = Zoom(back: back, start: time, duration: motion.tab / 1000, focus: focus, leaving: from)
+        var corner = SIMD2(Double(door.area.x), Double(door.area.y)) * cell + door.cursorHead, size = cell
+        if let box {
+            corner = SIMD2(Double(box.x), Double(box.y)) * cell
+            size = SIMD2(Double(box.width), Double(box.height)) * cell
+        }
+        zoom = Zoom(back: back, start: time, duration: motion.tab / 1000, center: corner + size / 2, size: size, leaving: from)
         busyUntil = max(busyUntil, time + motion.tab / 1000 + 0.05)
     }
 
@@ -118,6 +128,8 @@ final class World {
         for pane in scene.panes where pane.step(dt, time: time, motion: motion, active: pane === scene.active) { moving = true }
         if let z = zoom, time - z.start >= z.duration { zoom = nil }
 
+        agents.step(dt, time: time, cols: cols, rows: rows, motion: motion, visible: scene.panes.map(\.id)) { lastOutput($0) }
+
         // The lab lets rain take over after half a minute. Real reading takes longer, so text stays at least five.
         let resting = motion.idle > 0 && time - lastActivity > max(motion.idle, 300) ? 1.0 : 0
         idle = resting + (idle - resting) * exp(-dt / (resting > 0 ? 0.8 : 0.07))
@@ -137,7 +149,7 @@ final class World {
         drops.removeAll { time - $0.start > 1.6 }
         stepZones()
         if moving || load > 0 { return .moving }
-        return rain > 0 || idle > 0 ? .ambient : .still
+        return rain > 0 || idle > 0 || !agents.windows.isEmpty ? .ambient : .still
     }
 
     /// Now and then a random block of cells lights up for a couple of seconds.

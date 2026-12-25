@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo ready >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo thinking >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "PreToolUse": [
+      { "matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo waiting >> \"$MATRIX_AGENT_FILE\"" }] },
+      { "matcher": "^(?!(AskUserQuestion|ExitPlanMode)$).*", "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo working >> \"$MATRIX_AGENT_FILE\"" }] }
+    ],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo thinking >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo waiting >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "Notification": [{ "matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|idle_prompt", "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo waiting >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo ready >> \"$MATRIX_AGENT_FILE\"" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "timeout": 5, "command": "[ -z \"$MATRIX_AGENT_FILE\" ] || echo waiting >> \"$MATRIX_AGENT_FILE\"" }] }]
+  }
+}

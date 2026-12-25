@@ -1,7 +1,7 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
 // Commands: type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
-//           screen INDEX | size W H | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
+//           screen INDEX | size W H | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
 import AppKit
 import MatrixUI
 
@@ -58,6 +58,9 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     case "screen":  // its index in the system's list
         let area = NSScreen.screens[Int(numbers[0])].visibleFrame
         window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+    case "click":
+        mouse(.leftMouseDown, numbers[0], numbers[1])
+        mouse(.leftMouseUp, numbers[0], numbers[1])
     case "drag":
         mouse(.leftMouseDown, numbers[0], numbers[1])
         mouse(.leftMouseDragged, numbers[2], numbers[3])
