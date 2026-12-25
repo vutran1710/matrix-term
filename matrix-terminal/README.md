@@ -25,8 +25,8 @@ first and hand `@agent` its output.
 | finished / failed | it exited with 0 / with anything else |
 
 Claude Code reports its states through hooks passed with `--settings` for that one run
-(`Resources/shell/agent-hooks.json`). Your own Claude settings are not changed. If you pass your own
-`--settings`, put `@agent` aside for that run: Claude Code takes only one.
+(`Resources/shell/agent-hooks.json`). Your own Claude settings are not changed. Passing your own
+`--settings` as well is untested.
 
 ## Measuring
 
