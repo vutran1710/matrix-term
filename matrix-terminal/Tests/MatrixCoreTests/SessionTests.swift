@@ -55,6 +55,9 @@ private final class Run: @unchecked Sendable {
         try await run.waitForText("ready")
         run.session.close()
         _ = await run.status()
+        // Killed children stay listed until the system has collected them.
+        let deadline = Date.now + 2
+        while killpg(run.session.pid, 0) == 0, Date.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(killpg(run.session.pid, 0) == -1)
     }
 }

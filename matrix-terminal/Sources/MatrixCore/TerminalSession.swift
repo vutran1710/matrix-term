@@ -350,6 +350,8 @@ public final class TerminalSession: @unchecked Sendable {
         publish()
         var status: Int32 = 0
         while waitpid(pid, &status, 0) < 0, errno == EINTR {}
+        // A child forked just as the hang-up went out can have missed it.
+        if closed { kill(-pid, SIGKILL) }
         child?.cancel()
         child = nil
         closeMaster()
