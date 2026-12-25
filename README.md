@@ -22,8 +22,15 @@ out of the code. Underneath is a proper terminal, built to be used all day.
 
 ## Install
 
-There is no packaged release yet, so build it. You need macOS 14 or later and Apple's Command Line Tools
-(`xcode-select --install`); Xcode is not required.
+Download the zip from the [latest release](https://github.com/vutran1710/matrix-term/releases/latest), unzip it and
+move the app to Applications. It runs on Apple silicon and Intel, on macOS 14 or later.
+
+The app is not notarized by Apple, so macOS blocks the first start. To allow it, open System Settings, Privacy &
+Security, and choose **Open Anyway**.
+
+### Build it yourself
+
+You need Apple's Command Line Tools (`xcode-select --install`); Xcode is not required.
 
 ```sh
 git clone https://github.com/vutran1710/matrix-term.git
