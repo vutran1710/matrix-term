@@ -29,7 +29,11 @@ public struct AgentRun: Equatable, Sendable {
     public enum State: Sendable { case working, thinking, quiet, ready, waiting, finished, failed }
 
     /// Written by the hooks in Resources/shell/agent-hooks.json.
-    public enum Report: String, Sendable { case working, thinking, waiting, ready }
+    public enum Report: String, Sendable {
+        case working, thinking, waiting, ready
+        /// One of its tools failed. The agent itself goes on.
+        case failure
+    }
 
     public let id: String
     public let name: String
@@ -64,7 +68,7 @@ public struct AgentRun: Equatable, Sendable {
         switch report {
         case .waiting: return .waiting
         case .ready: return .ready
-        case .working, .thinking:
+        case .working, .thinking, .failure:
             if silence > Self.interrupted { return .ready }
             return report == .working ? .working : .thinking
         case nil: return silence < Self.recent ? .working : thinks ? .thinking : .quiet

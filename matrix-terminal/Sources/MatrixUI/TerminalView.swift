@@ -75,6 +75,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         findBar.closed = { [unowned self] in endFind() }
         world.lastOutput = { [unowned self] in panes[$0]?.session.lastOutput ?? 0 }
         world.agents.needsPerson = { if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) } }
+        world.agents.toolFailed = { [unowned self] in glitch($0) }
         world.agents.changed = { [unowned self] in
             tabsChanged()
             redraw()
@@ -322,9 +323,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         case .commandEnded(let status):
             // 130 is Ctrl+C, which is a choice and not a failure.
             guard let status, status != 0, status != 130 else { return }
-            pane.fail(at: world.time)
-            redraw()
+            glitch(id)
         }
+    }
+
+    /// Something failed in a pane. If that is out of sight, the pane in front shows it.
+    private func glitch(_ id: Int) {
+        let pane = world.scene.panes.first { $0.id == id } ?? self.pane
+        pane.fail(at: world.time)
+        redraw()
     }
 
     // MARK: Find

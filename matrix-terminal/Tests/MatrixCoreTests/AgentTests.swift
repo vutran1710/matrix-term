@@ -21,6 +21,7 @@ private func run(_ command: String, name: String = "") -> AgentRun { AgentRun(id
         (.ready, 60, .ready),
         (.working, 2, .working),
         (.thinking, 2, .thinking),
+        (.failure, 2, .thinking),  // a failed tool is not a failed agent
         (.working, 10, .ready),  // its spinner has stopped: interrupted
     ] as [(AgentRun.Report, Double, AgentRun.State)])
     func reportsWin(report: AgentRun.Report, silence: Double, expected: AgentRun.State) {

@@ -25,6 +25,8 @@ final class AgentDeck {
     private(set) var windows: [AgentWindow] = []
     /// An agent has started to wait for the person.
     var needsPerson: () -> Void = {}
+    /// A tool of the agent in this pane failed.
+    var toolFailed: (Int) -> Void = { _ in }
     /// Something about a tab's agent changed.
     var changed: () -> Void = {}
 
@@ -58,8 +60,9 @@ final class AgentDeck {
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle.fileDescriptor, eventMask: [.write, .extend], queue: .main)
         source.setEventHandler { [weak self, weak window] in
             guard let self, let window else { return }
-            let lines = String(decoding: handle.availableData, as: UTF8.self).split(separator: "\n")
-            guard let report = lines.last.flatMap({ AgentRun.Report(rawValue: String($0)) }) else { return }
+            let reports = String(decoding: handle.availableData, as: UTF8.self).split(separator: "\n").compactMap { AgentRun.Report(rawValue: String($0)) }
+            guard let report = reports.last else { return }
+            if reports.contains(.failure) { toolFailed(window.pane) }
             let before = window.run
             window.run.reported(report)
             if window.run != before, report == .waiting {

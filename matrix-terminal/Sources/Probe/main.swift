@@ -1,8 +1,9 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
-// Commands: type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
+// Commands: record FILE | stop | type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
 //           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
 import AppKit
+import AVFoundation
 import MatrixUI
 
 typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
@@ -32,6 +33,61 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     }
 }
 
+/// Films the window from its own pictures, each stamped with the moment it was taken.
+final class Recorder: @unchecked Sendable {
+    private let writer: AVAssetWriter, input: AVAssetWriterInput, pixels: AVAssetWriterInputPixelBufferAdaptor
+    private let queue = DispatchQueue(label: "recorder", qos: .userInitiated), timer: DispatchSourceTimer
+    private let start = CACurrentMediaTime(), width: Int, height: Int
+    private var frames = 0
+
+    init?(_ path: String, window: UInt32) throws {
+        guard let first = windowImage(.null, 8, window, 1)?.takeRetainedValue() else { return nil }
+        (width, height) = (first.width / 2 * 2, first.height / 2 * 2)
+        let url = URL(fileURLWithPath: path)
+        try? FileManager.default.removeItem(at: url)
+        writer = try AVAssetWriter(url: url, fileType: .mp4)
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 16_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
+        ])
+        input.expectsMediaDataInRealTime = true
+        pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+        ])
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: 1 / 60)
+        timer.setEventHandler { [unowned self] in
+            guard input.isReadyForMoreMediaData, let pool = pixels.pixelBufferPool else { return }
+            let at = CACurrentMediaTime() - start
+            guard let image = windowImage(.null, 8, window, 1)?.takeRetainedValue() else { return }
+            var made: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+            guard let buffer = made else { return }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let g = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+                              bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            g.setFillColor(gray: 0, alpha: 1)
+            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            g.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            if pixels.append(buffer, withPresentationTime: CMTime(seconds: at, preferredTimescale: 6000)) { frames += 1 }
+        }
+        timer.resume()
+    }
+
+    func finish() async {
+        queue.sync { timer.cancel() }
+        input.markAsFinished()
+        await writer.finishWriting()
+        print("recorded \(frames) frames, \(width)x\(height), \(Int(CACurrentMediaTime() - start)) s")
+    }
+}
+@MainActor var recorder: Recorder?
+
 @MainActor func run(_ line: String) async throws {
     let parts = line.split(separator: " ", maxSplits: 1).map(String.init), rest = parts.count > 1 ? parts[1] : ""
     let words = rest.split(separator: " ").map(String.init), numbers = words.compactMap(Double.init)
@@ -43,7 +99,7 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     }
     switch parts.first {
     case "type": try await type(rest, every: 0.004)
-    case "slow": try await type(rest, every: 0.12)
+    case "slow": try await type(rest, every: 0.055)
     case "key":
         var mods: NSEvent.ModifierFlags = []
         for (name, flag) in [("shift", NSEvent.ModifierFlags.shift), ("ctrl", .control), ("alt", .option), ("cmd", .command)]
@@ -68,6 +124,12 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     case "click":
         mouse(.leftMouseDown, numbers[0], numbers[1])
         mouse(.leftMouseUp, numbers[0], numbers[1])
+    case "record":
+        window.level = .floating  // a covered window stops drawing
+        recorder = try Recorder(rest, window: UInt32(window.windowNumber))
+    case "stop":
+        await recorder?.finish()
+        recorder = nil
     case "drag":
         mouse(.leftMouseDown, numbers[0], numbers[1])
         mouse(.leftMouseDragged, numbers[2], numbers[3])

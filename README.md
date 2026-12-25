@@ -1,49 +1,100 @@
-# Matrix Terminal
+<p align="center"><img src="docs/icon.png" width="128" alt=""></p>
+<h1 align="center">Matrix Terminal</h1>
+<p align="center"><b>A real macOS terminal where your text and the falling code are one world.</b></p>
+<p align="center">
+  <a href="https://github.com/vutran1710/matrix-term/actions/workflows/ci.yml"><img src="https://github.com/vutran1710/matrix-term/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-2ea043" alt="macOS 14 or later">
+</p>
 
-A native macOS terminal where the text and the falling code are one world. Swift, Metal and
-[libghostty-vt](https://lib.ghostty.org/) 1.1.0. Needs macOS 14 and Apple's Command Line Tools.
+![Opening a tab: the cursor grows into a glowing doorway and the camera dives through it](docs/zoom.gif)
 
-    cd matrix-terminal
-    scripts/build.sh                    # makes build/MatrixTerminal.app
-    open build/MatrixTerminal.app
-    swift test
+<p align="center"><a href="docs/demo.mp4"><b>Watch the 40-second demo</b></a></p>
+
+The rain is not a background. It falls through the same grid, in the same font, as your text. A passing drop
+lights up the letters it touches, every key you press sends a streak down its column, and output decodes itself
+out of the code. Underneath is a proper terminal, built to be used all day.
+
+| | |
+|---|---|
+| ![A failed command makes the screen glitch red](docs/glitch.gif) | ![Clicking an agent's window dives into its tab](docs/agent.gif) |
+| **Glitches when something fails.** Any command that exits with an error shakes the screen. | **Agents with a face.** A robot shows what each agent is doing. Click it to dive into its tab. |
+| ![Searching dims everything but the match](docs/search.gif) | **Fast where it counts.** In our tests on an M2: a key is on screen in about 17 ms, `cat` of 100 MB takes about 0.6 s, and motion runs at 60 fps. |
+| **Search that focuses you.** Everything but the match steps back. | |
+
+## Install
+
+There is no packaged release yet, so build it. You need macOS 14 or later and Apple's Command Line Tools
+(`xcode-select --install`); Xcode is not required.
+
+```sh
+git clone https://github.com/vutran1710/matrix-term.git
+cd matrix-term/matrix-terminal
+scripts/build.sh
+open build/MatrixTerminal.app
+```
+
+## Keys
+
+| | |
+|---|---|
+| <kbd>⌘T</kbd> / <kbd>⌘W</kbd> | New tab / close pane or tab |
+| <kbd>⌘⇧[</kbd> <kbd>⌘⇧]</kbd>, <kbd>⌘1</kbd>–<kbd>⌘9</kbd> | Switch tabs |
+| <kbd>⌘D</kbd> / <kbd>⌘⇧D</kbd> | Split / split down |
+| <kbd>⌘⌥←</kbd> <kbd>⌘⌥→</kbd> | Move between panes |
+| <kbd>⌘F</kbd>, <kbd>⌘G</kbd> | Find, find next |
+| <kbd>⌘K</kbd> | Clear; the old text falls away |
+| <kbd>⌘</kbd>-click | Open a link |
+
+The left Option key acts as Alt. The right one types symbols as usual.
 
 ## Agents
 
-    @agent [--name NAME] command args...
-    @agent --name scout claude "fix the tests"
+```sh
+@agent [--name NAME] command args...
+@agent --name scout claude "fix the tests"
+```
 
-Runs the command as usual and shows a small window with its state on every tab. Click it to go there.
-Works in zsh and bash. Write the command plainly: with backticks around it, the shell would run it
-first and hand `@agent` its output.
+This runs the command as usual and shows its robot on every tab. It works in zsh and bash, with any command.
+Write the command plainly: with backticks around it, the shell would run it first and hand `@agent` its output.
 
 | State | Meaning |
 |---|---|
-| working | it printed something in the last second, or Claude Code is using a tool |
-| thinking / quiet | silence from a known agent / from anything else |
+| working | It printed something in the last second, or Claude Code is using a tool |
+| thinking / quiet | Silence from a known agent / from anything else |
 | ready | Claude Code finished its turn |
 | needs you | Claude Code asks for permission or an answer |
-| finished / failed | it exited with 0 / with anything else |
+| finished / failed | It exited with 0 / with anything else |
 
-Claude Code reports its states through hooks passed with `--settings` for that one run
-(`matrix-terminal/Resources/shell/agent-hooks.json`). Your own Claude settings are not changed. Passing your own
-`--settings` as well is untested.
+Claude Code reports its states through [hooks](matrix-terminal/Resources/shell/agent-hooks.json) passed for that
+one run. Your own Claude settings are never changed. Passing your own `--settings` as well is untested.
 
-## Measuring
+## Look
 
-`MATRIX_STATS=1 build/MatrixTerminal.app/Contents/MacOS/MatrixTerminal` prints key-to-screen time,
-frames and GPU time. `scripts/build.sh Probe` builds a developer tool that drives the window from a script.
+The Effects menu has four presets: **Daily**, **Cinematic** (the default), **Overload** and **Still**. Program
+colours are tinted into the green world, with reds and ambers kept because they carry meaning; **Original Colours**
+turns that off. Reduce Motion switches to Still, and Low Power Mode calms the stronger presets.
 
-## Continuous integration
+## How it works
 
-Every pull request and every push to `main` runs three jobs: Check (scripts, JSON and shaders), Test and
-Build. To publish a version, push a tag:
+Swift and Metal on [libghostty-vt](https://lib.ghostty.org/), which does the terminal emulation. One Metal scene
+draws every tab, pane and robot. Each cell remembers what it showed before and when it changed, and the shader works
+out the rest from the time, so nothing is drawn while nothing moves. Everything that decides something is plain
+Swift in `Sources/MatrixCore`, with tests; `Sources/MatrixUI` holds the window and the drawing.
 
-    git tag v0.2.0 && git push origin v0.2.0
+## Development
 
-A tag with a suffix, such as `v0.2.0-beta.1`, is published as a pre-release.
+```sh
+swift test                                                            # in matrix-terminal/
+MATRIX_STATS=1 build/MatrixTerminal.app/Contents/MacOS/MatrixTerminal   # key-to-screen time, frames, GPU
+swift scripts/icon.swift                                              # redraws the icon
+```
 
-## Licences
+Pull requests are checked, tested and built. Pushing a version tag such as `v0.2.0` publishes a release; a suffix,
+as in `v0.2.0-beta.1`, makes it a pre-release.
 
-The app bundles UDEV Gothic (SIL Open Font License) and libghostty-vt (MIT); their licences are in
-`matrix-terminal/Resources`.
+## Licence
+
+[MIT](LICENSE). The app bundles [UDEV Gothic](https://github.com/yuru7/udev-gothic) (SIL Open Font License) and
+libghostty-vt (MIT); their licences are in [`matrix-terminal/Resources`](matrix-terminal/Resources).
+Not affiliated with any film or studio.
