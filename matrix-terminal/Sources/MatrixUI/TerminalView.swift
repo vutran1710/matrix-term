@@ -26,7 +26,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     init(event: @escaping @MainActor (TerminalEvent) -> Void, exited: @escaping @MainActor (Int32) -> Void) throws {
         presets = try Motion.load(from: resource("presets.json"))
-        world = World(motion: presets[.still]!)
+        world = World(motion: presets[Self.presetInUse]!)
         renderer = Renderer(fontPixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
         super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 620))
         wantsLayer = true
@@ -120,12 +120,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private static let presetKey = "preset", originalColorsKey = "originalColors"
 
-    private var chosenPreset: Motion.Preset { UserDefaults.standard.string(forKey: Self.presetKey).flatMap(Motion.Preset.init) ?? .cinematic }
+    private static var chosenPreset: Motion.Preset { UserDefaults.standard.string(forKey: presetKey).flatMap(Motion.Preset.init) ?? .cinematic }
+
+    private static var presetInUse: Motion.Preset {
+        chosenPreset.adapted(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
 
     private func applyLook() {
-        let preset = chosenPreset.adapted(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                                          lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
-        world.motion = presets[preset]!
+        world.motion = presets[Self.presetInUse]!
         renderer.tint = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .original : .world
         redraw()
     }
@@ -144,7 +147,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(choosePreset): item.state = item.title == chosenPreset.rawValue ? .on : .off
+        case #selector(choosePreset): item.state = item.title == Self.chosenPreset.rawValue ? .on : .off
         case #selector(toggleOriginalColors): item.state = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .on : .off
         default: break
         }

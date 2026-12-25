@@ -55,7 +55,10 @@ public struct CellGrid: Sendable {
     private var alternate = false
     private var freshUntil = -1.0
 
-    public init() {}
+    /// How long rain falls over the grid before its first text, in milliseconds.
+    private let opening: Double
+
+    public init(opening: Double = 0) { self.opening = opening }
 
     public subscript(x: Int, y: Int) -> AnimatedCell { cells[(y + Self.overscan) * cols + x] }
 
@@ -76,8 +79,8 @@ public struct CellGrid: Sendable {
             change.smooth = change.scrolled != 0 && !s.alternateScreen && !moved.isJump && abs(change.scrolled) <= Self.heavyLines
         }
         (ids, offset, total, alternate) = (s.rowIDs, s.scrollOffset, s.scrollTotal, s.alternateScreen)
-        if first, motion.boot > 0 {
-            boot(at: t, motion)
+        if first, opening > 0 {
+            open(at: t)
             instant = false
         }
 
@@ -142,9 +145,9 @@ public struct CellGrid: Sendable {
         activeUntil = max(activeUntil, start + duration * 3.5)
     }
 
-    /// The opening: rain falls over the empty window and leaves the first prompt behind.
-    private mutating func boot(at t: Double, _ m: Motion) {
-        let d = m.boot / 1000
+    /// Rain falls over the empty grid and leaves the first prompt behind.
+    private mutating func open(at t: Double) {
+        let d = opening / 1000
         for y in 0..<rows {
             for x in 0..<cols {
                 set((y + Self.overscan) * cols + x, .wipe, t + d * (0.34 * noise(x, 0, 0) + 0.36 * Double(y) / Double(rows)), d * 0.3, 1)

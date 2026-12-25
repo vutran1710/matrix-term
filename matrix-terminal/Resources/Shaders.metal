@@ -14,12 +14,12 @@ struct Uniforms {
     float4 background, cursorColor;
     int4 place;    // origin, cell size, in pixels
     int4 grid;     // columns, rows, rows kept above, line thickness
-    int4 cursor;   // shape (1 block, 2 bar, 3 underline, 4 hollow), width in cells, baseline, zones in use
+    int4 cursor;   // shape (1 block, 2 bar, 3 underline), width in cells, baseline, zones in use
     float4 time;   // now, rain clock, rain strength, idle
     float4 pane;   // scroll offset in pixels, focus, clear progress or -1, cursor visible
     float4 trail;  // cursor's tail and head, in pixels
     float4 tune;   // key drops, rain lights text, random glow, pixels per point
-    float4 more;   // rows scrolled since the start
+    float4 more;   // rows scrolled since the start, cursor blink
 };
 
 struct Key { float x, y, age, _; };
@@ -284,16 +284,16 @@ fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffe
         float2 size = cell * float2(u.cursor.y, 1), a = u.trail.xy, b = u.trail.zw, h = size * .5, d = b - a;
         float D = dot(d, d), along = D > .5 ? clamp(dot(g - h - a, d) / D, 0.0, 1.0) : 1;
         float2 q = abs(g - h - a - d * along) - h;
-        float m = (1 - clamp(max(q.x, q.y) + .5, 0.0, 1.0)) * mix(.15, 1.0, along * along) * (1 - idle) * u.pane.w;
+        float m = (1 - clamp(max(q.x, q.y) + .5, 0.0, 1.0)) * mix(.15, 1.0, along * along) * (1 - idle) * u.pane.w * (u.pane.y < 1 ? .4 : 1);
         float2 at = g - b;
-        if (u.cursor.x == 4) m *= any(at < dpr) || any(at >= size - dpr) ? 1 : 0;
         if (u.cursor.x == 2) m *= at.x < max(2.0, 2 * dpr) ? 1 : 0;
         if (u.cursor.x == 3) m *= at.y >= cell.y - max(2.0, 2 * dpr) ? 1 : 0;
         if (m > 0) {
+            // A solid box that blinks; between blinks the glyph behind it shows, ever changing like the rain.
             float over = all(at >= 0) && all(at < size) ? 1 : 0;
-            float3 live = c + GREEN * .42 + HOT * over * (1 - occ) * mask(scramble(gc, 9, w), clamp(at, float2(0), cell - 1), w);
+            float3 behind = c + HOT * over * (1 - occ) * mask(scramble(gc, 9, w), clamp(at, float2(0), cell - 1), w);
             float3 solid = mix(u.cursorColor.rgb, u.background.rgb, min(1.0, tx.a));
-            c = mix(c, u.cursor.x == 1 && drip > 0 ? live : u.cursor.x == 1 ? solid : u.cursorColor.rgb, m);
+            c = mix(c, u.cursor.x == 1 ? mix(behind, solid, u.more.y) : mix(c, u.cursorColor.rgb, u.more.y), m);
         }
     }
     // Alpha tells bloom to go easy: a large painted area or an emoji would flood the text on it with light.

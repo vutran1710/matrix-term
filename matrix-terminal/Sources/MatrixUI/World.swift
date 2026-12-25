@@ -11,7 +11,7 @@ final class World {
     struct Zone { var x, y, width, height, start, life: Double }
 
     var motion: Motion
-    private(set) var grid = CellGrid()
+    private(set) var grid: CellGrid
     /// Grows with every change to the grid, so the renderer knows when to upload it again.
     private(set) var version = 0
     private(set) var time = 0.0, rainTime = 0.0, rain = 0.0, idle = 0.0
@@ -26,7 +26,7 @@ final class World {
     private var cursorCell = SIMD2(0, 0)
     private var alternate = false
 
-    init(motion: Motion) { self.motion = motion }
+    init(motion: Motion) { (self.motion, grid) = (motion, CellGrid(opening: motion.boot)) }
 
     // MARK: Events
 
@@ -81,7 +81,18 @@ final class World {
         busyUntil = max(busyUntil, time + after + 1.6)
     }
 
+    /// 1 while the cursor's box is lit, 0 between blinks. It stays lit while someone types.
+    var blink: Double {
+        let quiet = time - lastActivity
+        guard rain > 0, quiet > 0.6 else { return 1 }
+        let phase = (quiet - 0.6).truncatingRemainder(dividingBy: 1.06)
+        return phase < 0.5 ? min(1, max(0, (0.5 - phase) / 0.06)) : phase > 1 ? (phase - 1) / 0.06 : 0
+    }
+
     // MARK: Time
+
+    /// How fast the rain falls compared with the lab.
+    private static let fall = 0.6
 
     func step(_ elapsed: Double) -> Pace {
         let dt = min(0.05, elapsed)
@@ -107,7 +118,7 @@ final class World {
         energy *= exp(-dt / 1.1)
         if energy < 0.01 { energy = 0 }
         let load = energy * motion.react / 100, base = motion.rain / 100
-        rainTime += dt * (1 + load * 1.8 + idle * 0.3)
+        rainTime += dt * Self.fall * (1 + load * 1.8 + idle * 0.3)
         rain = min(1, base + load * 0.4 * min(1, base * 10 + 0.2))
         if alternate { rain = min(rain, 0.08) }
 

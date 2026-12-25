@@ -303,6 +303,23 @@ public final class TerminalSession: @unchecked Sendable {
         await withCheckedContinuation { done in queue.async { [self] in done.resume(returning: terminal.link(at: point)) } }
     }
 
+    public func search(_ text: String, backwards: Bool) async -> Terminal.SearchResult {
+        await withCheckedContinuation { done in
+            queue.async { [self] in
+                done.resume(returning: terminal.search(text, backwards: backwards))
+                publish()
+            }
+        }
+    }
+
+    public func endSearch() {
+        perform {
+            $0.endSearch()
+            $0.clearSelection()
+            return nil
+        }
+    }
+
     // MARK: Ending
 
     /// Hangs up, as closing a terminal window does. A shell that ignores that is killed after a second.

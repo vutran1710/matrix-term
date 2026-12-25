@@ -185,15 +185,13 @@ final class Renderer {
             pane: SIMD4(Float(w.scroll), focused ? 1 : 0.5, Float(w.clearing), s.cursor == nil ? 0 : 1),
             trail: SIMD4(Float(w.cursorTail.x), Float(w.cursorTail.y + w.scroll), Float(w.cursorHead.x), Float(w.cursorHead.y + w.scroll)),
             tune: SIMD4(Float(m.drip / 100), Float(m.bind / 100), Float(m.rglow / 100), scale),
-            more: SIMD4(Float(w.rowsScrolled), 0, 0, 0)
+            more: SIMD4(Float(w.rowsScrolled), focused ? Float(w.blink) : 1, 0, 0)
         )
         if let c = s.cursor {
-            let shape = focused ? c.shape : .hollow
-            u.cursor.x = switch shape {
-            case .block: 1
+            u.cursor.x = switch c.shape {
+            case .block, .hollow: 1
             case .bar: 2
             case .underline: 3
-            case .hollow: 4
             }
             if s.cells[c.y * s.cols + c.x].flags.contains(.wide) { u.cursor.y = 2 }
         }

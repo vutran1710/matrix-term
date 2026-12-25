@@ -66,6 +66,7 @@ import MatrixCore
         switch event {
         case .title(let title): window.title = title.isEmpty ? name : title
         case .copy(let text): NSPasteboard.general.setText(text)
+        case .commandEnded: break
         case .bell:
             NSSound.beep()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }

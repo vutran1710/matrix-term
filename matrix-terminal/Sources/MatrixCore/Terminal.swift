@@ -35,6 +35,8 @@ public enum TerminalEvent: Sendable {
     case title(String)
     case bell
     case copy(String)
+    /// A command ended, as told by shells that mark their prompts. nil when the shell gave no status.
+    case commandEnded(status: Int32?)
 }
 
 public final class Terminal {
@@ -57,6 +59,7 @@ public final class Terminal {
     private let mouseEvent: GhosttyMouseEvent
     private let gesture: GhosttySelectionGesture
     private let press, drag, release, tick: GhosttySelectionGestureEvent
+    private var search: GhosttySearch?
     private var frame = Snapshot()
     private var clusterIDs: [String: GlyphID] = [:]
 
@@ -93,6 +96,7 @@ public final class Terminal {
     }
 
     deinit {
+        ghostty_search_free(search)
         ghostty_selection_gesture_free(gesture, vt)
         [press, drag, release, tick].forEach(ghostty_selection_gesture_event_free)
         ghostty_mouse_event_free(mouseEvent)
@@ -497,6 +501,40 @@ public final class Terminal {
         return ghostty_terminal_grid_ref(vt, point, &ref) == GHOSTTY_SUCCESS ? ref : nil
     }
 
+    // MARK: Search
+
+    public struct SearchResult: Equatable, Sendable {
+        /// 1 is the newest match; 0 when nothing matches.
+        public var index, count: Int
+    }
+
+    /// Selects the next match, from the newest text towards older, and scrolls it into view. Wraps around.
+    public func search(_ text: String, backwards: Bool) -> SearchResult {
+        if search == nil { ghostty_search_new(nil, &search, vt) }
+        Array(text.utf8).withUnsafeBufferPointer {
+            var needle = GhosttyString(ptr: $0.baseAddress, len: $0.count)
+            ghostty_search_set(search, GHOSTTY_SEARCH_OPT_NEEDLE, &needle)
+        }
+        ghostty_search_run(search)
+        var result = SearchResult(index: 0, count: 0)
+        ghostty_search_get(search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &result.count)
+        var match = GhosttySelection()
+        guard result.count > 0, (backwards ? ghostty_search_select_prev(search) : ghostty_search_select_next(search)) == GHOSTTY_SUCCESS,
+              ghostty_search_get(search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &result.index) == GHOSTTY_SUCCESS,
+              ghostty_search_get(search, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &match) == GHOSTTY_SUCCESS else {
+            clearSelection()
+            return SearchResult(index: 0, count: 0)
+        }
+        result.index += 1
+        set(GHOSTTY_TERMINAL_OPT_SELECTION, match)
+        return result
+    }
+
+    public func endSearch() {
+        ghostty_search_free(search)
+        search = nil
+    }
+
     // MARK: Links
 
     /// The web or mail link under a point: one the program marked, or an address written out in the text.
@@ -562,6 +600,12 @@ public final class Terminal {
             t.isHeld = held
         }
         callback(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, hold)
+
+        let prompt: GhosttyTerminalSemanticPromptFn = { _, me, event in
+            guard let event, event.pointee.kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END else { return }
+            Terminal.from(me).onEvent(.commandEnded(status: event.pointee.has_exit_code ? event.pointee.exit_code : nil))
+        }
+        callback(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, prompt)
 
         let size: GhosttyTerminalSizeFn = { _, me, out in
             let s = Terminal.from(me).size
