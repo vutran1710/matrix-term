@@ -8,7 +8,7 @@ app="build/$product.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp ".build/release/$product" "$app/Contents/MacOS/"
-cp -R Resources/* "$app/Contents/Resources/"
+cp -R Resources/* reference/presets.json "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

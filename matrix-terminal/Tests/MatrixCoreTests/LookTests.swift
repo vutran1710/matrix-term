@@ -1,0 +1,67 @@
+// The colour tint keeps meaning and readability, and the preset in use respects the system's wishes.
+@testable import MatrixCore
+import Testing
+
+private func text(_ c: RGB) -> RGB { Tint.world.apply(fg: c, bg: nil).fg }
+
+@Suite struct TintTests {
+    @Test func brighterInputStaysBrighter() {
+        let greys = stride(from: UInt8(60), through: 250, by: 10).map { Tint.luminance(text(RGB($0, $0, $0))) }
+        #expect(zip(greys, greys.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    @Test(arguments: [RGB(255, 0, 0), RGB(204, 102, 102), RGB(255, 107, 128)])
+    func redStaysRed(c: RGB) {
+        let t = text(c)
+        #expect(Int(t.r) > Int(t.g) + 60 && Int(t.r) > Int(t.b) + 60)
+    }
+
+    @Test(arguments: [RGB(255, 255, 0), RGB(255, 193, 7), RGB(240, 198, 116)])
+    func yellowDiffersFromGreen(c: RGB) {
+        let t = text(c)
+        #expect(t.r > t.g && Int(t.g) > Int(t.b) + 40)
+    }
+
+    @Test(arguments: [RGB(0, 0, 255), RGB(128, 128, 128), RGB(138, 190, 183), RGB(200, 100, 255)])
+    func everythingElseTurnsGreen(c: RGB) {
+        let t = text(c)
+        #expect(t.g > t.r && t.g > t.b)
+    }
+
+    @Test(arguments: [RGB(30, 30, 46), RGB(61, 1, 0), RGB(2, 40, 0)])
+    func darkBackgroundsStayDark(c: RGB) {
+        #expect(Tint.luminance(Tint.world.apply(fg: RGB(255, 255, 255), bg: c).bg!) < 0.05)
+    }
+
+    @Test(arguments: [
+        (RGB(255, 255, 255), RGB(0, 0, 255)),
+        (RGB(0, 0, 0), RGB(255, 255, 0)),
+        (RGB(0, 0, 0), RGB(138, 190, 183)),
+        (RGB(255, 255, 255), RGB(204, 0, 0)),
+        (RGB(0, 0, 0), RGB(255, 80, 80)),
+    ])
+    func readableTextStaysReadable(fg: RGB, bg: RGB) {
+        let t = Tint.world.apply(fg: fg, bg: bg)
+        #expect(Tint.contrast(t.fg, t.bg!) >= 3)
+    }
+
+    @Test func originalColoursPassThrough() {
+        let t = Tint.original.apply(fg: RGB(1, 2, 3), bg: RGB(4, 5, 6))
+        #expect(t.fg == RGB(1, 2, 3) && t.bg == RGB(4, 5, 6))
+    }
+}
+
+@Suite struct PresetTests {
+    @Test(arguments: [
+        (.cinematic, false, false, .cinematic),
+        (.cinematic, true, false, .still),
+        (.overload, true, true, .still),
+        (.cinematic, false, true, .daily),
+        (.overload, false, true, .daily),
+        (.daily, false, true, .daily),
+        (.still, false, true, .still),
+    ] as [(Motion.Preset, Bool, Bool, Motion.Preset)])
+    func presetInUse(chosen: Motion.Preset, reduceMotion: Bool, lowPower: Bool, expected: Motion.Preset) {
+        #expect(chosen.adapted(reduceMotion: reduceMotion, lowPower: lowPower) == expected)
+    }
+}

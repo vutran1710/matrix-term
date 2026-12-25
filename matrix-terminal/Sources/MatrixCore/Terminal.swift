@@ -161,6 +161,7 @@ public final class Terminal {
         if frame.cols != size.cols || frame.rows != size.rows {
             (frame.cols, frame.rows) = (size.cols, size.rows)
             frame.cells = Array(repeating: blank, count: size.cols * size.rows)
+            frame.rowIDs = Array(repeating: RowID(0), count: size.rows)
             dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL
         }
 
@@ -171,6 +172,9 @@ public final class Terminal {
                 var changed = dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL
                 if !changed { ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &changed) }
                 if changed { captureRow(y) }
+                var id = GhosttyRenderStateRowId()
+                ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &id)
+                frame.rowIDs[y] = RowID(id.bits.0, id.bits.1)
                 y += 1
             }
         }

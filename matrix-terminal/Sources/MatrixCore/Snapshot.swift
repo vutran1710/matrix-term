@@ -50,9 +50,16 @@ public struct Cursor: Equatable, Sendable {
     public var color: RGB
 }
 
+/// Stays with a row as it scrolls, so movement can be told from rewriting.
+public struct RowID: Hashable, Sendable {
+    public var a, b: UInt64
+    public init(_ a: UInt64, _ b: UInt64 = 0) { (self.a, self.b) = (a, b) }
+}
+
 public struct Snapshot: Sendable {
     public var cols = 0, rows = 0
     public var cells: [Cell] = []
+    public var rowIDs: [RowID] = []
     public var clusters: [String] = []
     /// nil while hidden by the program or scrolled out of view.
     public var cursor: Cursor?

@@ -6,16 +6,21 @@ import MatrixCore
 import Metal
 
 final class GlyphAtlas {
-    struct Key: Hashable {
+    private struct Key: Hashable {
         var glyph: GlyphID
-        var style: UInt16
+        var style: Int  // index into `fonts`
+        var mirrored = false
     }
+
+    /// The rain: the same font and size as the text, only mirrored. Half-width katakana, digits and a few symbols.
+    private static let rainCharacters = (0xFF71...0xFF9D).map { GlyphID($0) } + "0123456789:=*+<>".unicodeScalars.map(\.value)
 
     static let colorBit: UInt32 = 1 << 31
     let pixelSize: CGFloat
     let cellWidth, cellHeight, thickness, baseline: Int
     let mono, color: MTLTexture
 
+    private(set) var rain: [UInt32] = []
     private let fonts: [CTFont]  // indexed by bold (1) + italic (2)
     private var slots: [Key: UInt32] = [:]
     private var next = (mono: 1, color: 1)  // tile 0 stays empty: it means "no glyph"
@@ -45,23 +50,24 @@ final class GlyphAtlas {
         }
         mono = texture(.r8Unorm, 4096)
         color = texture(.bgra8Unorm, 2048)
+        rain = Self.rainCharacters.map { rasterize(Key(glyph: $0, style: 0, mirrored: true), String(Character(Unicode.Scalar($0)!)), tiles: 1)! }
     }
 
     /// The tile for what a cell shows, or nil when the atlas is full.
-    func slot(for cell: Cell, text: () -> String) -> UInt32? {
-        guard cell.glyph != 0 else { return 0 }
-        let key = Key(glyph: cell.glyph, style: (cell.flags.contains(.bold) ? 1 : 0) + (cell.flags.contains(.italic) ? 2 : 0))
+    func slot(for glyph: GlyphID, flags: Cell.Flags, text: () -> String) -> UInt32? {
+        guard glyph != 0 else { return 0 }
+        let key = Key(glyph: glyph, style: (flags.contains(.bold) ? 1 : 0) + (flags.contains(.italic) ? 2 : 0))
         let base: UInt32
         if let known = slots[key] { base = known } else {
-            guard let new = rasterize(key, text(), tiles: cell.flags.isDisjoint(with: [.wide, .wideTail]) ? 1 : 2) else { return nil }
+            guard let new = rasterize(key, text(), tiles: flags.isDisjoint(with: [.wide, .wideTail]) ? 1 : 2) else { return nil }
             slots[key] = new
             base = new
         }
-        return base != 0 && cell.flags.contains(.wideTail) ? base + 1 : base
+        return base != 0 && flags.contains(.wideTail) ? base + 1 : base
     }
 
     private func rasterize(_ key: Key, _ text: String, tiles: Int) -> UInt32? {
-        let font = fonts[Int(key.style)]
+        let font = fonts[key.style]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
@@ -93,6 +99,10 @@ final class GlyphAtlas {
             g.setShouldSmoothFonts(false)
             let natural = CTLineGetTypographicBounds(line, nil, nil, nil)
             let scale = min(1, CGFloat(width) / max(natural, 1))  // fallback fonts can be wider than our cells
+            if key.mirrored {
+                g.translateBy(x: CGFloat(width), y: 0)
+                g.scaleBy(x: -1, y: 1)
+            }
             let bottom = CGFloat(cellHeight - baseline)
             g.translateBy(x: ((CGFloat(width) - natural * scale) / 2).rounded(.down), y: bottom)
             g.scaleBy(x: scale, y: scale)

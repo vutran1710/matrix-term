@@ -99,6 +99,9 @@ import MatrixCore
                 item("Actual Size", #selector(TerminalView.actualSizeText(_:)), "0"), .separator(),
                 item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
             ]),
+            ("Effects", Motion.Preset.allCases.map { item($0.rawValue, #selector(TerminalView.choosePreset(_:))) } + [
+                .separator(), item("Original Colours", #selector(TerminalView.toggleOriginalColors(_:))),
+            ]),
             ("Window", [
                 item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))),
                 item("Close", #selector(NSWindow.performClose(_:)), "w"),

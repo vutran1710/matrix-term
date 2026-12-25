@@ -1,7 +1,7 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
 // Commands: type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
-//           screen INDEX | size W H | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | hide | show | quit
+//           screen INDEX | size W H | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
 import AppKit
 import MatrixUI
 
@@ -70,6 +70,8 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     case "source":
         view.inputContext?.selectedKeyboardInputSource = rest.isEmpty ? nil : rest
         print("source", view.inputContext?.selectedKeyboardInputSource ?? "nil")
+    case "menu":
+        for item in NSApp.mainMenu!.items { if let i = item.submenu?.indexOfItem(withTitle: rest), i >= 0 { item.submenu!.performActionForItem(at: i) } }
     case "hide": NSApp.hide(nil)
     case "show": NSApp.activate()
     case "quit": quit()
@@ -84,6 +86,7 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
 
 let script = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
 Task { @MainActor in
+    NSApp.deactivate()
     try await Task.sleep(for: .seconds(1.5))
     for line in script { try await run(line) }
     quit()

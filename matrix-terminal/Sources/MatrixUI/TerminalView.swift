@@ -1,11 +1,11 @@
 // The one Metal-backed view of a window. Turns AppKit events into session calls, takes part in text
-// input (including Vietnamese), and decides when a frame is drawn: only when something changed.
+// input (including Vietnamese), and decides when a frame is drawn: only while something moves.
 import AppKit
 import GhosttyVt
 import MatrixCore
 import QuartzCore
 
-final class TerminalView: NSView, NSTextInputClient {
+final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     static let defaultFontSize: CGFloat = 15  // the lab's
 
     private(set) var session: TerminalSession!
@@ -13,20 +13,29 @@ final class TerminalView: NSView, NSTextInputClient {
     private let metalLayer = CAMetalLayer()
     private var link: CADisplayLink!
 
+    private let world: World
+    private let presets: [Motion.Preset: Motion]
     private var snapshot = Snapshot()
-    private var needsDraw = true
+    private var pace = World.Pace.moving
     private var lastDraw: CFTimeInterval = 0
+    /// When a key last produced text, so its echo can be told from a program's output.
+    private var lastTyped: CFTimeInterval = 0
     private var fontSize = TerminalView.defaultFontSize
     /// When the last key was pressed, until the first new picture after it is drawn.
     private var keyPressed: TimeInterval?
 
     init(event: @escaping @MainActor (TerminalEvent) -> Void, exited: @escaping @MainActor (Int32) -> Void) throws {
+        presets = try Motion.load(from: resource("presets.json"))
+        world = World(motion: presets[.still]!)
         renderer = Renderer(fontPixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
         super.init(frame: NSRect(x: 0, y: 0, width: 960, height: 620))
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
         metalLayer.device = renderer.device
         metalLayer.pixelFormat = .bgra8Unorm
+        // The window server never tears a window, so its own sync is enough. With ours on top, the frame that
+        // shows a keystroke would queue behind the rain's last frame instead of replacing it.
+        metalLayer.displaySyncEnabled = false
         metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         metalLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
 
@@ -37,7 +46,11 @@ final class TerminalView: NSView, NSTextInputClient {
         ))
         link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
-        link.isPaused = true
+        applyLook()
+        for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification),
+                               (NotificationCenter.default, Notification.Name.NSProcessInfoPowerStateDidChange)] {
+            center.addObserver(self, selector: #selector(systemWishesChanged), name: name, object: nil)
+        }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -63,37 +76,79 @@ final class TerminalView: NSView, NSTextInputClient {
     private func collect() {
         guard let new = session.takeSnapshot() else { return }
         snapshot = new
-        needsDraw = true
+        show(typed: CACurrentMediaTime() - lastTyped < 0.25)
     }
 
-    /// Draws at once if the last frame is long enough ago, else on the next refresh.
+    private func show(typed: Bool) {
+        guard snapshot.cols > 0 else { return }
+        var shown = snapshot
+        shown.overlay(composing: marked)
+        world.show(shown, typed: typed, cellHeight: Double(renderer.atlas.cellHeight), cellWidth: Double(renderer.atlas.cellWidth))
+    }
+
+    /// Draws at once unless a frame has only just gone out; then the next refresh is soon enough.
     private func redraw() {
-        needsDraw = true
         guard isVisible else { return }
-        if link.isPaused, CACurrentMediaTime() - lastDraw > 1 / 120 { draw() } else { link.isPaused = false }
+        pace = .moving
+        link.isPaused = false
+        if CACurrentMediaTime() - lastDraw > link.duration * 0.6 { draw() }
     }
 
     @objc private func tick() {
         collect()
-        if needsDraw { draw() } else { link.isPaused = true }
+        // A keystroke may have drawn between refreshes; a second frame for the same refresh would only queue up.
+        if CACurrentMediaTime() - lastDraw > link.duration * 0.6 { draw() }
     }
 
     private func draw() {
-        guard snapshot.cols > 0 else { return }
-        var shown = snapshot
-        shown.overlay(composing: marked)
+        guard snapshot.cols > 0, !renderer.isBusy else { return }  // the display link tries again
+        let now = CACurrentMediaTime()
+        pace = world.step(now - lastDraw)
+        lastDraw = now
         let pressed = keyPressed
         let measure: ((CFTimeInterval) -> Void)? = Stats.shared.flatMap { stats in
             pressed.map { pressed in { stats.key(at: pressed, shownAt: $0) } }
         }
-        guard renderer.draw(shown, into: metalLayer, focused: isFocused, presented: measure) else {
-            link.isPaused = false
-            return
-        }
-        Stats.shared?.frame()
+        guard renderer.draw(world, snapshot, into: metalLayer, focused: isFocused, presented: measure) else { return }
         keyPressed = nil
-        needsDraw = false
-        lastDraw = CACurrentMediaTime()
+        // Rain alone is slow enough for 30 frames a second, and a still screen needs none.
+        link.isPaused = pace == .still
+        link.preferredFrameRateRange = pace == .ambient ? CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30) : .default
+    }
+
+    // MARK: Look
+
+    private static let presetKey = "preset", originalColorsKey = "originalColors"
+
+    private var chosenPreset: Motion.Preset { UserDefaults.standard.string(forKey: Self.presetKey).flatMap(Motion.Preset.init) ?? .cinematic }
+
+    private func applyLook() {
+        let preset = chosenPreset.adapted(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                          lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        world.motion = presets[preset]!
+        renderer.tint = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .original : .world
+        redraw()
+    }
+
+    @objc private func systemWishesChanged() { DispatchQueue.main.async { [self] in applyLook() } }
+
+    @objc func choosePreset(_ item: NSMenuItem) {
+        UserDefaults.standard.set(item.title, forKey: Self.presetKey)
+        applyLook()
+    }
+
+    @objc func toggleOriginalColors(_: Any?) {
+        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: Self.originalColorsKey), forKey: Self.originalColorsKey)
+        applyLook()
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(choosePreset): item.state = item.title == chosenPreset.rawValue ? .on : .off
+        case #selector(toggleOriginalColors): item.state = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .on : .off
+        default: break
+        }
+        return true
     }
 
     // MARK: Size, font and focus
@@ -183,6 +238,13 @@ final class TerminalView: NSView, NSTextInputClient {
 
     override func keyDown(with event: NSEvent) {
         keyPressed = event.timestamp
+        world.wake()
+        if keyMap[event.keyCode] == GHOSTTY_KEY_ENTER {
+            world.submitLine()
+            lastTyped = 0
+        } else {
+            lastTyped = CACurrentMediaTime()
+        }
         NSCursor.setHiddenUntilMouseMoves(true)
         let action = event.isARepeat ? GHOSTTY_KEY_ACTION_REPEAT : GHOSTTY_KEY_ACTION_PRESS
         // Control and Alt combinations belong to the program, not to Cocoa's text shortcuts.
@@ -231,6 +293,7 @@ final class TerminalView: NSView, NSTextInputClient {
     private func setMarked(_ text: String) {
         guard text != marked else { return }
         marked = text
+        show(typed: true)
         redraw()
     }
 
@@ -302,6 +365,7 @@ final class TerminalView: NSView, NSTextInputClient {
     override func otherMouseUp(with event: NSEvent) { up(.middle, event) }
 
     override func mouseMoved(with event: NSEvent) {
+        world.wake()
         moved(nil, event)
         guard event.modifierFlags.contains(.command) else { return NSCursor.iBeam.set() }
         let at = point(event)
@@ -309,6 +373,7 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        world.wake()
         if event.phase == .began { wheel = 0 }
         wheel += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / cellSize.height : event.scrollingDeltaY * 3
         let lines = wheel.rounded(.towardZero)
@@ -328,7 +393,10 @@ final class TerminalView: NSView, NSTextInputClient {
     }
 
     override func selectAll(_: Any?) { session.selectAll() }
-    @objc func clearScreen(_: Any?) { session.clear() }
+    @objc func clearScreen(_: Any?) {
+        if !snapshot.alternateScreen { world.clear() }
+        session.clear()
+    }
 }
 
 extension NSPasteboard {
