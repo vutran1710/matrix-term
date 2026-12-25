@@ -119,7 +119,7 @@ final class World {
     // MARK: Time
 
     /// How fast the rain falls compared with the lab.
-    private static let fall = 0.8
+    private static let fall = 0.9
 
     func step(_ elapsed: Double) -> Pace {
         let dt = min(0.05, elapsed)
