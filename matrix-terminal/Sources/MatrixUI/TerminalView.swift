@@ -405,6 +405,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private func draw() {
+        // The system takes no frames from a covered window, so asking for a buffer would stall for a second.
+        guard isVisible else { return link.isPaused = true }
         guard !renderer.isBusy else { return }  // the display link tries again
         let now = CACurrentMediaTime()
         pace = world.step(now - lastDraw)

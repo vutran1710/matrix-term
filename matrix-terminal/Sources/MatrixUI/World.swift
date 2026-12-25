@@ -103,10 +103,10 @@ final class World {
 
     /// 1 while the cursor's box is lit, 0 between blinks. Only typing holds it lit; output and focus do not matter.
     var blink: Double {
-        let quiet = time - lastKey
-        guard rain > 0, quiet > 0.6 else { return 1 }
-        let phase = (quiet - 0.6).truncatingRemainder(dividingBy: 1.06)
-        return phase < 0.5 ? min(1, max(0, (0.5 - phase) / 0.06)) : phase > 1 ? (phase - 1) / 0.06 : 0
+        let pause = 0.4, period = 0.7, fade = 0.05, quiet = time - lastKey
+        guard rain > 0, quiet > pause else { return 1 }
+        let phase = (quiet - pause).truncatingRemainder(dividingBy: period), half = period / 2
+        return phase < half ? min(1, (half - phase) / fade) : max(0, (phase - period + fade) / fade)
     }
 
     private func drop(in pane: Pane, x: Int, y: Int, after: Double = 0) {
@@ -119,7 +119,7 @@ final class World {
     // MARK: Time
 
     /// How fast the rain falls compared with the lab.
-    private static let fall = 0.6
+    private static let fall = 0.8
 
     func step(_ elapsed: Double) -> Pace {
         let dt = min(0.05, elapsed)

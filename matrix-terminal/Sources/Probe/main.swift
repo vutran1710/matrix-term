@@ -1,7 +1,7 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
 // Commands: record FILE | stop | type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
-//           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | hide | show | quit
+//           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | state | hide | show | quit
 import AppKit
 import AVFoundation
 import MatrixUI
@@ -146,7 +146,11 @@ final class Recorder: @unchecked Sendable {
         mouse(.leftMouseDown, numbers[0], numbers[1])
         mouse(.leftMouseUp, numbers[0], numbers[1])
     case "record":
-        window.level = .floating  // a covered window stops drawing
+        // A window that is covered or on another desktop stops drawing.
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.orderFrontRegardless()
+        try await Task.sleep(for: .seconds(0.3))
         recorder = try Recorder(rest, window: UInt32(window.windowNumber))
     case "stop":
         await recorder?.finish()
@@ -165,6 +169,7 @@ final class Recorder: @unchecked Sendable {
         print("source", view.inputContext?.selectedKeyboardInputSource ?? "nil")
     case "menu":
         for item in NSApp.mainMenu!.items { if let i = item.submenu?.item(withTitle: rest) { NSApp.sendAction(i.action!, to: view, from: i) } }
+    case "state": FileHandle.standardError.write(Data("visible \(window.occlusionState.contains(.visible)), ordered in \(window.isVisible), this desktop \(window.isOnActiveSpace), app hidden \(NSApp.isHidden), at \(window.frame)\n".utf8))
     case "hide": NSApp.hide(nil)
     case "show": NSApp.activate()
     case "quit": quit()
