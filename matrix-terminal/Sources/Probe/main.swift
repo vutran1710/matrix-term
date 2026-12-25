@@ -33,12 +33,15 @@ let shifted: [Character: Character] = Dictionary(uniqueKeysWithValues: zip("!@#$
     }
 }
 
-/// Films the window from its own pictures, each stamped with the moment it was taken.
+/// Films the window from its own pictures, in real time at 60 frames a second. One picture takes longer than
+/// a frame, so several threads take turns and the frames are put back in order before they are written.
 final class Recorder: @unchecked Sendable {
     private let writer: AVAssetWriter, input: AVAssetWriterInput, pixels: AVAssetWriterInputPixelBufferAdaptor
-    private let queue = DispatchQueue(label: "recorder", qos: .userInitiated), timer: DispatchSourceTimer
-    private let start = CACurrentMediaTime(), width: Int, height: Int
-    private var frames = 0
+    private let clock = DispatchQueue(label: "recorder.clock", qos: .userInteractive), order = DispatchQueue(label: "recorder.order", qos: .userInitiated)
+    private let workers = DispatchQueue(label: "recorder.workers", qos: .userInitiated, attributes: .concurrent), slots = DispatchSemaphore(value: 6)
+    private let timer: DispatchSourceTimer, start = CACurrentMediaTime(), width: Int, height: Int
+    private var next = 0  // clock only
+    private var waiting: [Int: (CVPixelBuffer?, Double)] = [:], written = 0, frames = 0  // order only
 
     init?(_ path: String, window: UInt32) throws {
         guard let first = windowImage(.null, 8, window, 1)?.takeRetainedValue() else { return nil }
@@ -48,7 +51,7 @@ final class Recorder: @unchecked Sendable {
         writer = try AVAssetWriter(url: url, fileType: .mp4)
         input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 16_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 50_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
         ])
         input.expectsMediaDataInRealTime = true
         pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -57,33 +60,51 @@ final class Recorder: @unchecked Sendable {
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now(), repeating: 1 / 60)
+        timer = DispatchSource.makeTimerSource(flags: .strict, queue: clock)
+        timer.schedule(deadline: .now(), repeating: 1 / 60, leeway: .nanoseconds(0))
         timer.setEventHandler { [unowned self] in
-            guard input.isReadyForMoreMediaData, let pool = pixels.pixelBufferPool else { return }
-            let at = CACurrentMediaTime() - start
-            guard let image = windowImage(.null, 8, window, 1)?.takeRetainedValue() else { return }
-            var made: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
-            guard let buffer = made else { return }
-            CVPixelBufferLockBaseAddress(buffer, [])
-            let g = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
-                              bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-            g.setFillColor(gray: 0, alpha: 1)
-            g.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            g.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            if pixels.append(buffer, withPresentationTime: CMTime(seconds: at, preferredTimescale: 6000)) { frames += 1 }
+            guard slots.wait(timeout: .now()) == .success else { return }  // all busy: this frame is dropped
+            let number = next
+            next += 1
+            workers.async { [self] in
+                let at = CACurrentMediaTime() - start, buffer = picture(of: window)
+                slots.signal()
+                order.async { [self] in
+                    waiting[number] = (buffer, at)
+                    while let (buffer, at) = waiting.removeValue(forKey: written) {
+                        written += 1
+                        if let buffer, input.isReadyForMoreMediaData, pixels.append(buffer, withPresentationTime: CMTime(seconds: at, preferredTimescale: 6000)) { frames += 1 }
+                    }
+                }
+            }
         }
         timer.resume()
     }
 
+    private func picture(of window: UInt32) -> CVPixelBuffer? {
+        guard let image = windowImage(.null, 8, window, 1)?.takeRetainedValue(), let pool = pixels.pixelBufferPool else { return nil }
+        var made: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+        guard let buffer = made else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let g = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+                          bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        g.interpolationQuality = .none
+        g.setBlendMode(.copy)
+        g.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
+    }
+
     func finish() async {
-        queue.sync { timer.cancel() }
+        clock.sync { timer.cancel() }
+        workers.sync(flags: .barrier) {}
+        order.sync {}
         input.markAsFinished()
         await writer.finishWriting()
-        print("recorded \(frames) frames, \(width)x\(height), \(Int(CACurrentMediaTime() - start)) s")
+        let seconds = CACurrentMediaTime() - start
+        print("recorded \(frames) frames of \(next), \(width)x\(height), \(String(format: "%.1f", Double(frames) / seconds)) fps")
     }
 }
 @MainActor var recorder: Recorder?

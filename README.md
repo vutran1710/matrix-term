@@ -7,20 +7,18 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-2ea043" alt="macOS 14 or later">
 </p>
 
-![Opening a tab: the cursor grows into a glowing doorway and the camera dives through it](docs/zoom.gif)
-
-<p align="center"><a href="docs/demo.mp4"><b>Watch the 40-second demo</b></a></p>
+https://github.com/user-attachments/assets/c9efa9ed-2c94-4de0-994f-56c3af85544b
 
 The rain is not a background. It falls through the same grid, in the same font, as your text. A passing drop
 lights up the letters it touches, every key you press sends a streak down its column, and output decodes itself
 out of the code. Underneath is a proper terminal, built to be used all day.
 
-| | |
-|---|---|
-| ![A failed command makes the screen glitch red](docs/glitch.gif) | ![Clicking an agent's window dives into its tab](docs/agent.gif) |
-| **Glitches when something fails.** Any command that exits with an error shakes the screen. | **Agents with a face.** A robot shows what each agent is doing. Click it to dive into its tab. |
-| ![Searching dims everything but the match](docs/search.gif) | **Fast where it counts.** In our tests on an M2: a key is on screen in about 17 ms, `cat` of 100 MB takes about 0.6 s, and motion runs at 60 fps. |
-| **Search that focuses you.** Everything but the match steps back. | |
+- **Dive between tabs.** The cursor opens into a glowing doorway and the camera flies through it.
+- **Feel it when something fails.** A command that exits with an error shakes the screen red.
+- **Agents with a face.** A robot shows what each agent is doing, on every tab. Click it to dive into its tab.
+- **Search that focuses you.** Everything but the match steps back.
+- **Fast where it counts.** On an M2: about 17 ms from key to screen, `cat` of 100 MB in about 0.6 s, motion at
+  60 fps, and nothing drawn when nothing moves.
 
 ## Install
 
