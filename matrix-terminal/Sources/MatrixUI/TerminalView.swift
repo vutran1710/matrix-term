@@ -34,6 +34,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var link: CADisplayLink!
 
     private let world: World
+    private let sound = GlitchSound()
     private let presets: [Motion.Preset: Motion]
     private var pace = World.Pace.moving
     private var lastDraw: CFTimeInterval = 0
@@ -201,8 +202,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func split(_ direction: PaneTree.Direction) {
         let old = pane, room = direction == .right ? old.area.width >= 24 : old.area.height >= 8
         guard tabs[current].tree.ids.count < 4, room, let new = try? open(area: old.area, opening: world.motion.split, in: old.session.folder) else {
-            old.fail(at: world.time)
-            return redraw()
+            return glitch(old.id)
         }
         old.session.focus(false)
         tabs[current].tree = tabs[current].tree.splitting(old.id, direction, adding: new.id)
@@ -329,6 +329,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func glitch(_ id: Int) {
         let pane = world.scene.panes.first { $0.id == id } ?? self.pane
         pane.fail(at: world.time)
+        if isVisible, !UserDefaults.standard.bool(forKey: Self.muteKey) { sound.play(strength: world.motion.err / 100) }
         redraw()
     }
 
@@ -424,7 +425,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: Look
 
-    private static let presetKey = "preset", originalColorsKey = "originalColors"
+    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch"
 
     private static var chosenPreset: Motion.Preset { UserDefaults.standard.string(forKey: presetKey).flatMap(Motion.Preset.init) ?? .cinematic }
 
@@ -451,10 +452,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         applyLook()
     }
 
+    @objc func toggleGlitchSound(_: Any?) {
+        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: Self.muteKey), forKey: Self.muteKey)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(choosePreset): item.state = item.title == Self.chosenPreset.rawValue ? .on : .off
         case #selector(toggleOriginalColors): item.state = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .on : .off
+        case #selector(toggleGlitchSound): item.state = UserDefaults.standard.bool(forKey: Self.muteKey) ? .off : .on
         default: break
         }
         return true

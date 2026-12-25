@@ -14,7 +14,7 @@ lights up the letters it touches, every key you press sends a streak down its co
 out of the code. Underneath is a proper terminal, built to be used all day.
 
 - **Dive between tabs.** The cursor opens into a glowing doorway and the camera flies through it.
-- **Feel it when something fails.** A command that exits with an error shakes the screen red.
+- **Feel it when something fails.** A command that exits with an error shakes the screen red, with a sound to match.
 - **Agents with a face.** A robot shows what each agent is doing, on every tab. Click it to dive into its tab.
 - **Search that focuses you.** Everything but the match steps back.
 - **Fast where it counts.** On an M2: about 17 ms from key to screen, `cat` of 100 MB in about 0.6 s, motion at
@@ -78,7 +78,7 @@ one run. Your own Claude settings are never changed. Passing your own `--setting
 
 The Effects menu has four presets: **Daily**, **Cinematic** (the default), **Overload** and **Still**. Program
 colours are tinted into the green world, with reds and ambers kept because they carry meaning; **Original Colours**
-turns that off. Reduce Motion switches to Still, and Low Power Mode calms the stronger presets.
+turns that off. **Glitch Sound** silences failures. Reduce Motion switches to Still, and Low Power Mode calms the stronger presets.
 
 ## How it works
 

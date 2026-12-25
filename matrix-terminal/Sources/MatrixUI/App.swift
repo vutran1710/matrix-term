@@ -127,6 +127,7 @@ import MatrixCore
             ]),
             ("Effects", Motion.Preset.allCases.map { item($0.rawValue, #selector(TerminalView.choosePreset(_:))) } + [
                 .separator(), item("Original Colours", #selector(TerminalView.toggleOriginalColors(_:))),
+                item("Glitch Sound", #selector(TerminalView.toggleGlitchSound(_:))),
             ]),
             ("Window", [
                 item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:))), .separator(),
