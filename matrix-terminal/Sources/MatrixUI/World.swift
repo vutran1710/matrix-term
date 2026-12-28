@@ -118,11 +118,14 @@ final class World {
 
     // MARK: Events
 
-    func show(_ s: Snapshot, in pane: Pane, typed: Bool) {
+    /// Returns for how long the new text should be heard, in seconds; 0 when hardly anything was written.
+    func show(_ s: Snapshot, in pane: Pane, typed: Bool) -> Double {
         let (lines, cursorMoved) = pane.show(s, typed: typed, time: time, motion: motion, cell: cell)
         wake()
         energy = min(1, energy + 0.035 * Double(lines))
         if typed, cursorMoved, let c = s.cursor { drop(in: pane, x: c.x - 1, y: c.y) }
+        let written = pane.grid.written
+        return motion.decode > 0 && (written >= 3 || pane.grid.startsLine) ? min(1.1, 0.3 + motion.decode / 1000 + Double(written) / 500) : 0
     }
 
     func wake() { lastActivity = time }

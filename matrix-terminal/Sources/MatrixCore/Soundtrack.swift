@@ -92,26 +92,20 @@ public struct Sound: Sendable {
         return s
     }
 
-    /// One press of a key: a recorded one put through a crude digital converter, with a short blip on top. The
-    /// takes go through the five notes of D minor pentatonic, the theme's key. Return is slower and deeper, and
-    /// its blip steps down to the root.
-    public static func key(take: Int, isReturn: Bool = false, press: Sound) -> Sound {
-        var s = Sound(seconds: isReturn ? 0.24 : 0.13), random = Random(seed: UInt64(100 + take))
-        let speed = (isReturn ? 0.7 : 1) * (0.99 + 0.02 * random.next()), top = max(press.peak, 0.001), hold = 7, levels: Float = 12
+    /// Code up close, for text that arrives: the falling code slowed to a mutter, with a thin edge of two voices a half-step
+    /// apart. Nothing in it is low or echoes for long, or it would turn to mud.
+    public static func mutter(code: Sound) -> Sound {
+        var s = code.stretched(by: 1.9).without(below: 320)
+        let top = max(s.peak, 0.001)
         for i in s.left.indices {
-            let from = Int(Double(i / hold * hold) * speed)
-            guard from < press.left.count else { break }
-            s.left[i] = (press.left[from] / top * levels).rounded() / levels * 0.7
-            s.right[i] = (press.right[from] / top * levels).rounded() / levels * 0.7
+            s.left[i] /= top
+            s.right[i] /= top
         }
-        let scale = [81.0, 84, 86, 89, 91], note = isReturn ? 74 : scale[take % scale.count], pan = random.next() * 0.5 - 0.25
-        for (k, step) in (isReturn ? [0, -12] : [0] as [Double]).enumerated() {
-            let tone = 440 * pow(2, (note + step - 69) / 12)
-            // A sine pressed flat is nearly a square wave, without the harshest edges.
-            s.sine(at: 0.012 + Double(k) * 0.055, for: isReturn ? 0.09 : 0.055, gain: 0.35, pan: pan, pitch: { _ in tone }, shape: { tanh($0 * 3) },
-                   level: { min(1, $0 * 25) * pow(1 - $0, 2) })
+        for (note, pan) in [(62.0, -0.6), (63.0, 0.6)] {
+            s.saw(note: note, at: 0, for: s.seconds, gain: 0.09, pan: pan, cutoff: { 1100 + 400 * sin($0 * 60 + note) }, level: { 0.75 + 0.25 * sin($0 * 95 + note * 2) })
         }
-        s.finish(peak: 0.6, fadeOut: 0.02)
+        s.reverberate(0.05)
+        s.finish(peak: 0.6, fadeOut: 0)
         return s
     }
 
@@ -119,14 +113,7 @@ public struct Sound: Sendable {
     public static func dive(seconds: Double, back: Bool, whoosh: Sound) -> Sound {
         // Within limits, because the pitch changes with the length.
         let stretch = min(max(seconds * 1.2 / whoosh.seconds, 0.65), 1.3) * (back ? 1.18 : 1)
-        var s = Sound(seconds: whoosh.seconds * stretch)
-        for i in s.left.indices {
-            let at = Double(i) / stretch, k = Int(at), part = Float(at - Double(k))
-            guard k + 1 < whoosh.left.count else { break }
-            s.left[i] = whoosh.left[k] + (whoosh.left[k + 1] - whoosh.left[k]) * part
-            s.right[i] = whoosh.right[k] + (whoosh.right[k + 1] - whoosh.right[k]) * part
-        }
-        return s
+        return whoosh.stretched(by: stretch)
     }
 
     // MARK: Voices
@@ -169,11 +156,11 @@ public struct Sound: Sendable {
         }
     }
 
-    private mutating func sine(at: Double, for length: Double, gain: Double, pan: Double, pitch: (Double) -> Double, shape: (Double) -> Double = { $0 }, level: (Double) -> Double) {
+    private mutating func sine(at: Double, for length: Double, gain: Double, pan: Double, pitch: (Double) -> Double, level: (Double) -> Double) {
         var phase = 0.0
         add(at: at, for: length, pan: pan) { x in
             phase += pitch(x) / Self.rate
-            return shape(sin(2 * .pi * phase)) * gain * level(x)
+            return sin(2 * .pi * phase) * gain * level(x)
         }
     }
 
@@ -191,6 +178,39 @@ public struct Sound: Sendable {
     }
 
     // MARK: The whole
+
+    /// The sound played slower, and so deeper, when `factor` is above 1.
+    public func stretched(by factor: Double) -> Sound {
+        var s = Sound(seconds: seconds * factor)
+        for i in s.left.indices {
+            let at = Double(i) / factor, k = Int(at), part = Float(at - Double(k))
+            guard k + 1 < left.count else { break }
+            s.left[i] = left[k] + (left[k + 1] - left[k]) * part
+            s.right[i] = right[k] + (right[k + 1] - right[k]) * part
+        }
+        return s
+    }
+
+    /// The sound without its rumble: what lies below `pitch`, in hertz, fades away.
+    public func without(below pitch: Double) -> Sound {
+        let k = Float(1 - exp(-2 * .pi * pitch / Self.rate))
+        func thin(_ side: [Float]) -> [Float] {
+            var a: Float = 0, b: Float = 0
+            return side.map { v in
+                a += (v - a) * k
+                let once = v - a
+                b += (once - b) * k
+                return once - b
+            }
+        }
+        return Sound(left: thin(left), right: thin(right))
+    }
+
+    /// The first `seconds` of it.
+    public func prefix(seconds: Double) -> Sound {
+        let count = min(left.count, Int(seconds * Self.rate))
+        return Sound(left: Array(left[..<count]), right: Array(right[..<count]))
+    }
 
     /// Puts the sound in a large room.
     private mutating func reverberate(_ wet: Float) {

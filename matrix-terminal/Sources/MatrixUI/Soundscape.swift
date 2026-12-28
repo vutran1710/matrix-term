@@ -1,4 +1,4 @@
-// Plays the opening theme, the falling code, the keys and the dive between tabs. All of it happens on a queue of its own, because
+// Plays the opening theme, the falling code, text as it arrives and the dive between tabs. All of it happens on a queue of its own, because
 // waking the audio hardware can take a moment and a keystroke must never wait for it.
 import AVFoundation
 import MatrixCore
@@ -10,21 +10,30 @@ final class Soundscape: @unchecked Sendable {
     private var theme: AVAudioPlayer?
     private var rain: AVAudioPlayer?
     private var rainLevel = 0.0
-    private var keys: [AVAudioPlayer] = [], returns: [AVAudioPlayer] = []
-    private var lastKey = 0
+    /// The same code again, deeper, for text that arrives; and when it is to stop.
+    private var code: AVAudioPlayer?
+    private var codeEnds = 0.0
     /// Forwards and back, made for the length of the picture in use.
     private var dives: [Bool: AVAudioPlayer] = [:], diveLength = 0.0
 
     /// The level last asked for. Belongs to the main thread.
     private var asked = 0.0
 
-    /// Gets the theme, which climbs for `rise` seconds, and the keys ready, so nothing has to wait for them later.
+    /// Gets the theme, which climbs for `rise` seconds, and the code ready, so nothing has to wait for them later.
     func prepare(rise: Double) {
         queue.async { [self] in
             if rise > 0 { theme = Self.player(Sound.opening(rise: rise).wav) }
-            guard let press = Self.recording("key") else { return }
-            keys = (0..<10).compactMap { Self.player(Sound.key(take: $0, press: press).wav) }
-            returns = (0..<2).compactMap { Self.player(Sound.key(take: $0, isReturn: true, press: press).wav) }
+            if let code = Self.recording("rain") {
+                // At its own pitch it is shrill, and rather cheerful.
+                var falling = code.prefix(seconds: 20).stretched(by: 1 / 0.6).without(below: 250), near = Sound.mutter(code: code.prefix(seconds: 8))
+                near.loop(seam: 1)
+                falling.loop(seam: 1)
+                (rain, self.code) = (Self.player(falling.wav), Self.player(near.wav))
+                for player in [rain, self.code] {
+                    player?.numberOfLoops = -1
+                    player?.volume = 0
+                }
+            }
         }
     }
 
@@ -56,13 +65,6 @@ final class Soundscape: @unchecked Sendable {
         queue.async { [self] in
             rainLevel = level
             if level > 0 {
-                if rain == nil {
-                    guard var falling = Self.recording("rain") else { return }
-                    falling.loop(seam: 1)
-                    rain = Self.player(falling.wav)
-                    rain?.numberOfLoops = -1
-                    rain?.volume = 0
-                }
                 if rain?.isPlaying == false { rain?.play() }
                 rain?.setVolume(Float(0.22 * level.squareRoot()), fadeDuration: 0.5)
             } else {
@@ -73,17 +75,31 @@ final class Soundscape: @unchecked Sendable {
         }
     }
 
-    func key(isReturn: Bool) {
+    /// Text starts to appear: the code comes forward for `seconds`. Text that keeps coming keeps it going, but it
+    /// steps back after the first moment.
+    func text(seconds: Double) {
         queue.async { [self] in
-            let takes = isReturn ? returns : keys
-            guard !takes.isEmpty else { return }
-            // Any note but the one just heard. The takes run through the scale's five notes again and again.
-            let choices = takes.indices.filter { isReturn || $0 % 5 != lastKey % 5 }, next = choices.randomElement()!
-            if !isReturn { lastKey = next }
-            let take = takes[next]
-            take.currentTime = 0
-            take.volume = .random(in: 0.22...0.32)
-            take.play()
+            guard let code else { return }
+            let now = CACurrentMediaTime(), isGoing = now < codeEnds
+            codeEnds = max(codeEnds, now + seconds)
+            guard !isGoing else { return }
+            if !code.isPlaying {
+                code.currentTime = .random(in: 0..<max(0.1, code.duration - 2))  // another piece of it each time
+                code.play()
+            }
+            code.setVolume(0.34, fadeDuration: 0.02)
+            queue.asyncAfter(deadline: .now() + 0.4) { code.setVolume(0.15, fadeDuration: 1.2) }
+            endText(after: seconds)
+        }
+    }
+
+    private func endText(after seconds: Double) {
+        queue.asyncAfter(deadline: .now() + seconds) { [self] in
+            let left = codeEnds - CACurrentMediaTime()
+            if left > 0.01 { return endText(after: left) }
+            codeEnds = 0
+            code?.setVolume(0, fadeDuration: 0.25)
+            queue.asyncAfter(deadline: .now() + 0.3) { [self] in if codeEnds == 0 { code?.pause() } }
         }
     }
 

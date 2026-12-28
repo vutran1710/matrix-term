@@ -33,10 +33,22 @@ private func loudness(_ s: Sound, _ from: Double, _ to: Double) -> Float {
         #expect(abs(s.left.last! - s.left.first!) < 0.001 && abs(s.right.last! - s.right.first!) < 0.001)
     }
 
-    @Test func keysDifferAndEndInSilence() {
-        let one = Sound.key(take: 0, press: recording), two = Sound.key(take: 1, press: recording), last = Sound.key(take: 0, isReturn: true, press: recording)
-        #expect(one.left != two.left && last.seconds > one.seconds)
-        for s in [one, two, last] { #expect(s.peak > 0.3 && s.peak <= 0.65 && abs(s.left.last!) < 0.001) }
+    @Test func theMutterIsSafeToPlay() {
+        let s = Sound.mutter(code: recording)
+        #expect((s.left + s.right).allSatisfy { $0.isFinite && abs($0) <= 0.65 } && s.peak > 0.5)
+        #expect(abs(s.seconds - 1.9) < 0.001)
+    }
+
+    @Test func onlyTheRumbleGoes() {  // the recording is a tone of 351 Hz
+        #expect(loudness(recording.without(below: 3000), 0, 1) < loudness(recording, 0, 1) * 0.05)
+        #expect(loudness(recording.without(below: 20), 0, 1) > loudness(recording, 0, 1) * 0.95)
+    }
+
+    @Test func stretchingMakesItLongerAndDeeper() {
+        func crossings(_ s: Sound) -> Double { Double(zip(s.left, s.left.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count) / s.seconds }
+        let slow = recording.stretched(by: 2)
+        #expect(abs(slow.seconds - 2) < 0.001 && abs(crossings(slow) / crossings(recording) - 0.5) < 0.02)
+        #expect(abs(slow.prefix(seconds: 0.5).seconds - 0.5) < 0.001)
     }
 
     @Test func divesFollowThePictureWithinLimits() {

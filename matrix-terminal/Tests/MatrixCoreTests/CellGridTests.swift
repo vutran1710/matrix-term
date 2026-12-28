@@ -48,6 +48,23 @@ private func grid(showing s: Snapshot, at t: Double = 0) -> CellGrid {
         #expect(g[0, 0].start < 5)
     }
 
+    @Test func onlyNewOutputCountsAsWritten() {
+        var g = grid(showing: screen(["abc", ""]))
+        func written(_ s: Snapshot, at t: Double, _ cause: CellGrid.Cause = .output) -> Int {
+            _ = g.update(s, at: t, motion: motion, cause: cause)
+            return g.written
+        }
+        #expect(written(screen(["abc", "hello"]), at: 5) == 5)
+        #expect(written(screen(["abc", "hello"]), at: 6) == 0)
+        #expect(written(screen(["abc", "hellox"]), at: 7, .typing) == 0)
+        #expect(written(screen(["abc", ""]), at: 8) == 0)  // text that goes
+        #expect(written(screen(["abc", "|"]), at: 9) == 1 && g.startsLine)
+        #expect(written(screen(["abc", "/"]), at: 9.1) == 0)  // a spinner
+        #expect(written(screen(["abc", "-"]), at: 10) == 1 && !g.startsLine)  // a slow one
+        #expect(written(screen(["one", "two"], ids: [50, 51]), at: 12) == 6)  // a flood, although it is not animated
+        #expect(written(screen(["vim", "vim"], ids: [50, 51], alternate: true), at: 14) == 0)
+    }
+
     @Test func cellChangingAgainQuicklyDoesNotScramble() {
         var g = grid(showing: screen(["|"]))
         _ = g.update(screen(["/"]), at: 5, motion: motion, cause: .output)

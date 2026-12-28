@@ -51,6 +51,11 @@ public struct CellGrid: Sendable {
     public private(set) var cols = 0, rows = 0
     /// `overscan` rows, then the visible ones.
     public private(set) var cells: [AnimatedCell] = []
+    /// How many characters a program wrote with the last update. Typing, repaints, full-screen programs and old text
+    /// that only comes back into view do not count.
+    public private(set) var written = 0
+    /// Whether some of it stands on a line that was empty. A clock or a counter only changes a line that is there.
+    public private(set) var startsLine = false
     /// Nothing in the grid moves after this time.
     public private(set) var activeUntil = 0.0
 
@@ -72,6 +77,8 @@ public struct CellGrid: Sendable {
     public mutating func update(_ s: Snapshot, at t: Double, motion: Motion, cause: Cause) -> Change {
         let first = cells.isEmpty, resized = s.cols != cols || s.rows != rows, switched = s.alternateScreen != alternate
         var change = Change(), instant = resized || switched || s.alternateScreen
+        var isNews = cause == .output && !instant, isFlood = false
+        (written, startsLine) = (0, false)
         if resized {
             (cols, rows) = (s.cols, s.rows)
             cells = Array(repeating: AnimatedCell(blank: Cell(fg: s.foreground, underlineColor: s.foreground)), count: cols * (rows + Self.overscan))
@@ -79,7 +86,10 @@ public struct CellGrid: Sendable {
             let moved = move(to: s)
             change = moved.change
             // Looking back through history shows old text, and old text does not arrive again.
-            instant = instant || moved.isJump || abs(change.scrolled) > Self.heavyLines || (s.scrollTotal == total && s.scrollOffset != offset)
+            let isOld = s.scrollTotal == total && s.scrollOffset != offset
+            isFlood = moved.isJump || abs(change.scrolled) > Self.heavyLines
+            isNews = isNews && !isOld
+            instant = instant || isFlood || isOld
             change.smooth = change.scrolled != 0 && !s.alternateScreen && !moved.isJump && abs(change.scrolled) <= Self.heavyLines
         }
         (ids, offset, total, alternate) = (s.rowIDs, s.scrollOffset, s.scrollTotal, s.alternateScreen)
@@ -89,9 +99,14 @@ public struct CellGrid: Sendable {
         }
 
         for y in 0..<rows {
+            let start = (y + Self.overscan) * cols, wasEmpty = isNews && cells[start..<start + cols].allSatisfy { $0.now.glyph == 0 }
             for x in 0..<cols {
-                let i = (y + Self.overscan) * cols + x, new = s.cells[y * cols + x]
+                let i = start + x, new = s.cells[y * cols + x]
                 if new == cells[i].now { continue }
+                if isNews, new.glyph != 0, new.glyph != cells[i].now.glyph, isFlood || t - cells[i].changed >= Self.settle {
+                    written += 1
+                    startsLine = startsLine || wasEmpty
+                }
                 let typed = switch cause {
                 case .typing: y == s.cursor?.y
                 case .output: false

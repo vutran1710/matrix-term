@@ -435,7 +435,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func show(_ pane: Pane, typed: Bool) {
         guard var shown = pane.latest else { return }
         if pane === self.pane { shown.overlay(composing: marked) }
-        world.show(shown, in: pane, typed: typed)
+        let heard = world.show(shown, in: pane, typed: typed)
+        if heard > 0, isInUse, isOn(Self.muteBackgroundKey) { soundscape.text(seconds: heard) }
         if pane === self.pane { placeFindBar() }
     }
 
@@ -484,10 +485,13 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func toggle(_ muteKey: String) { UserDefaults.standard.set(isOn(muteKey), forKey: muteKey) }
 
+    /// Whether the person is at this window, and not only passing by.
+    private var isInUse: Bool { isVisible && NSApp.isActive && window?.isKeyWindow == true }
+
     /// The rain is heard as strongly as it is seen, in the window being used. After two quiet minutes it falls
     /// silent, because playing sound would keep the Mac from going to sleep.
     private func hearRain() {
-        let heard = isVisible && NSApp.isActive && window?.isKeyWindow == true && world.quiet < 120 && isOn(Self.muteBackgroundKey)
+        let heard = isInUse && world.quiet < 120 && isOn(Self.muteBackgroundKey)
         soundscape.setRain(heard ? world.rain * world.arrival : 0)
     }
 
@@ -645,8 +649,6 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func keyDown(with event: NSEvent) {
         keyPressed = event.timestamp
         world.keyPressed()
-        // Like the streak a key sends down its column: none where the preset has none, and one for a held key.
-        if world.motion.drip > 0, !event.isARepeat, isOn(Self.muteBackgroundKey) { soundscape.key(isReturn: keyMap[event.keyCode] == GHOSTTY_KEY_ENTER) }
         world.agents.answered(in: pane.id)
         if keyMap[event.keyCode] == GHOSTTY_KEY_ENTER {
             world.submitLine()

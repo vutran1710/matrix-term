@@ -94,9 +94,9 @@ turns that off. Reduce Motion switches to Still, and Low Power Mode calms the st
 
 The app opens on an empty window: rain starts to fall together with a short theme, and the name forms in it as solid
 letters that fall apart again, at once if you press a key. After that you hear the code fall, harder when a program
-prints a lot, every key you press and the dive between tabs. The rain is heard only while you use the window, and falls
-silent after two quiet minutes. **Opening Sound**, **Background Sound** and **Glitch Sound** in the Effects menu turn
-each off. The theme and the glitch are made in code, the rest from recordings in the public domain.
+prints a lot, text arriving and the dive between tabs. The rain is heard only while you use the window, and falls silent
+after two quiet minutes. **Opening Sound**, **Background Sound** and **Glitch Sound** in the Effects menu turn each off.
+The theme and the glitch are made in code, the rest from recordings in the public domain.
 
 ## How it works
 
