@@ -342,13 +342,17 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard settings == nil else { return closeSettings() }
         endFind()
         dismissQuestion()
-        let box = SettingsBox(font: Self.fontFamily, density: world.density, checksDaily: !UserDefaults.standard.bool(forKey: Updater.manualKey))
+        let box = SettingsBox(font: Self.fontFamily, density: world.density, hue: UserDefaults.standard.object(forKey: Self.hueKey) as? Double ?? Palette.green, checksDaily: !UserDefaults.standard.bool(forKey: Updater.manualKey))
         box.fontChosen = { [unowned self] in
             UserDefaults.standard.set($0, forKey: Self.fontKey)
             setFont(fontSize)
         }
         box.densityChosen = { [unowned self] in
             UserDefaults.standard.set($0, forKey: Self.densityKey)
+            applyLook()
+        }
+        box.hueChosen = { [unowned self] in
+            UserDefaults.standard.set($0, forKey: Self.hueKey)
             applyLook()
         }
         box.checksDailyChosen = { UserDefaults.standard.set(!$0, forKey: Updater.manualKey) }
@@ -464,7 +468,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: Look
 
-    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch", fontKey = "font", densityKey = "rainDensity"
+    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch", fontKey = "font", densityKey = "rainDensity", hueKey = "hue"
 
     /// nil is the built-in font.
     private static var fontFamily: String? { UserDefaults.standard.string(forKey: fontKey) }
@@ -479,7 +483,16 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func applyLook() {
         world.motion = presets[Self.presetInUse]!
         world.density = UserDefaults.standard.object(forKey: Self.densityKey) as? Double ?? 1
-        renderer.tint = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .original : .world
+        let new = Palette(hue: UserDefaults.standard.object(forKey: Self.hueKey) as? Double ?? Palette.green)
+        renderer.tint = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .original(new) : .world(new)
+        if new != palette {
+            palette = new
+            renderer.palette = new
+            tabBar.paint()
+            findBar.paint()
+            settings?.paint()
+            tabsChanged()
+        }
         redraw()
     }
 

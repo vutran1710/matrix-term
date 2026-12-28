@@ -2,14 +2,35 @@
 import AppKit
 import MatrixCore
 
-func srgb(_ hex: Int) -> NSColor {
-    NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+/// The colours of everything around the terminal. Set by TerminalView, which then has the views paint themselves again.
+@MainActor var palette = Palette()
+
+/// A colour of the design, in the chosen hue.
+@MainActor func shade(_ hex: Int) -> NSColor {
+    NSColor(palette.color(RGB(UInt8(hex >> 16 & 255), UInt8(hex >> 8 & 255), UInt8(hex & 255))))
 }
 
-let ink = srgb(0xD6FFE8), muted = srgb(0x7FA891), selected = srgb(0x12301F)
+@MainActor var ink: NSColor { shade(0xD6FFE8) }
+@MainActor var muted: NSColor { shade(0x7FA891) }
+@MainActor var selected: NSColor { shade(0x12301F) }
+
+extension NSColor {
+    convenience init(_ c: RGB) { self.init(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1) }
+}
+
+extension NSView {
+    /// The frame and ground that all boxes over the terminal share.
+    func paintBox() {
+        wantsLayer = true
+        layer?.backgroundColor = shade(0x07130D).cgColor
+        layer?.borderColor = shade(0x1D5A38).cgColor
+        layer?.borderWidth = 1
+    }
+}
 
 final class BarButton: NSButton {
     private let run: () -> Void
+    private var shown: (title: String, selected: Bool, help: String, mark: NSColor?)!
 
     init(_ title: String, selected isSelected: Bool = false, help: String, mark: NSColor? = nil, _ run: @escaping () -> Void) {
         self.run = run
@@ -24,6 +45,7 @@ final class BarButton: NSButton {
     }
 
     func show(_ title: String, selected isSelected: Bool, help: String, mark: NSColor? = nil) {
+        shown = (title, isSelected, help, mark)
         let shorten = NSMutableParagraphStyle()
         // The end of a path is what tells folders apart.
         shorten.lineBreakMode = title.hasPrefix("~") || title.hasPrefix("/") ? .byTruncatingHead : .byTruncatingTail
@@ -41,6 +63,8 @@ final class BarButton: NSButton {
     override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24, height: 24) }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func paint() { show(shown.title, selected: shown.selected, help: shown.help, mark: shown.mark) }
 
     @objc private func pressed() { run() }
 }
@@ -75,6 +99,8 @@ final class TabBar: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    func paint() { actions.arrangedSubviews.forEach { ($0 as? BarButton)?.paint() } }
+
     /// The button for a newer version, or nil for none.
     func showUpdate(_ update: (text: String, help: String)?) {
         updateButton.isHidden = update == nil
@@ -102,10 +128,7 @@ final class QuestionBox: NSView {
     init(_ question: String, _ detail: String, agree: String?, answer: @escaping (Bool) -> Void) {
         self.answer = answer
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = srgb(0x07130D).cgColor
-        layer?.borderColor = srgb(0x1D5A38).cgColor
-        layer?.borderWidth = 1
+        paintBox()
         func label(_ text: String, _ size: CGFloat, _ color: NSColor) -> NSTextField {
             let l = NSTextField(wrappingLabelWithString: text)
             l.font = .monospacedSystemFont(ofSize: size, weight: .regular)
@@ -149,12 +172,12 @@ final class QuestionBox: NSView {
     override func mouseDown(with _: NSEvent) {}
 }
 
-private func color(_ state: AgentRun.State) -> NSColor {
+@MainActor private func color(_ state: AgentRun.State) -> NSColor {
     switch state {
-    case .working, .thinking, .finished: srgb(0x73FF9E)
+    case .working, .thinking, .finished: shade(0x73FF9E)
     case .quiet, .ready: muted
     case .waiting: .white
-    case .failed: srgb(0xFF5447)
+    case .failed: shade(0xFF5447)
     }
 }
 
@@ -166,29 +189,30 @@ final class FindBar: NSView, NSTextFieldDelegate {
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 440, height: 52))
-        wantsLayer = true
-        layer?.backgroundColor = srgb(0x07130D).cgColor
-        layer?.borderColor = srgb(0x1D5A38).cgColor
-        layer?.borderWidth = 1
+        paint()
         field.frame = NSRect(x: 16, y: 15, width: 310, height: 21)
         field.font = .monospacedSystemFont(ofSize: 15, weight: .regular)
         field.focusRingType = .none
         field.isBezeled = false  // the system's own field styles are all rounded
         field.drawsBackground = false
-        field.textColor = ink
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.placeholderString = "Find"
         field.delegate = self
         count.frame = NSRect(x: 336, y: 17, width: 92, height: 17)
         count.alignment = .right
-        count.textColor = muted
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         addSubview(field)
         addSubview(count)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func paint() {
+        paintBox()
+        field.textColor = ink
+        count.textColor = muted
+    }
 
     func focus() { window?.makeFirstResponder(field) }
 

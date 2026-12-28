@@ -84,7 +84,8 @@ one run. Your own Claude settings are never changed. Passing your own `--setting
 
 ## Look
 
-Settings (<kbd>⌘,</kbd>) has the font, any monospaced one you have installed, and how dense the rain is. Changes show at once.
+Settings (<kbd>⌘,</kbd>) has the font, any monospaced one you have installed, how dense the rain is, and the main
+colour, from lime through green and blue to violet. Reds and ambers stay, because they carry meaning. Changes show at once.
 What a font lacks, such as the rain's katakana, comes from the built-in one.
 
 The Effects menu has four presets: **Daily**, **Cinematic** (the default), **Overload** and **Still**. Program

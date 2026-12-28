@@ -20,7 +20,7 @@ final class Renderer {
     private struct Uniforms {
         var background: SIMD4<Float>
         var place, grid, count, more: SIMD4<Int32>
-        var time, tune, zoom, view, door, rain: SIMD4<Float>
+        var time, tune, zoom, view, door, rain, main, pale: SIMD4<Float>
     }
 
     private struct GPUAgent {
@@ -38,7 +38,8 @@ final class Renderer {
     }
 
     let device = MTLCreateSystemDefaultDevice()!
-    var tint = Tint.world { didSet { encoded = [:] } }
+    var tint = Tint.world(Palette()) { didSet { encoded = [:] } }
+    var palette = Palette()
     private(set) var atlas: GlyphAtlas { didSet { encoded = [:] } }
 
     private let commands: MTLCommandQueue
@@ -100,8 +101,9 @@ final class Renderer {
         guard cols > 0, rows > 0 else { return false }
         let now = gpuScene(world.scene, world, focused: focused)
         let left = gpuScene(world.zoom?.leaving ?? World.Scene(), world, focused: false)
+        let background = world.scene.active?.shown.background ?? Theme.background
         var u = Uniforms(
-            background: float(world.scene.active?.shown.background ?? Theme.background),
+            background: float(background == Theme.background ? palette.background : background),
             place: SIMD4(inset, inset, Int32(atlas.cellWidth), Int32(atlas.cellHeight)),
             grid: SIMD4(Int32(cols), Int32(rows), Int32(CellGrid.overscan), Int32(atlas.thickness)),
             count: SIMD4(Int32(world.scene.panes.count), Int32(world.scene.lines.count),
@@ -113,7 +115,7 @@ final class Renderer {
             view: SIMD4(Float(target.width), Float(target.height),
                         motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink)),
             door: world.zoom.map { SIMD4(Float($0.size.x), Float($0.size.y), 0, 0) } ?? .zero,
-            rain: SIMD4(Float(world.density), 0, 0, 0)
+            rain: SIMD4(Float(world.density), 0, 0, 0), main: float(palette.foreground), pale: float(palette.hot)
         )
         let agents = gpuAgents(world.agents, epoch: epoch)
         var keys = (0..<12).map { i -> SIMD4<Float> in
@@ -237,7 +239,7 @@ final class Renderer {
                 cursor: .zero, shape: SIMD4(1, 1, Float(p.rowsScrolled), 0)
             )
             if let c = p.shown.cursor {
-                gpu.cursor = float(c.color)
+                gpu.cursor = float(c.color == Theme.cursor ? palette.cursor : c.color)
                 gpu.cursor.w = active && focused ? 1 : 0.4
                 gpu.shape.x = switch c.shape {
                 case .block, .hollow: 1
@@ -255,7 +257,11 @@ final class Renderer {
     }
 
     private func gpuAgents(_ deck: AgentDeck, epoch: Double) -> (cells: MTLBuffer, windows: [GPUAgent]) {
-        var cells: [GPUCell] = []
+        var cells: [GPUCell] = [], turned: [RGB: UInt32] = [:]
+        func color(_ c: RGB) -> UInt32 {
+            if turned[c] == nil { turned[c] = pack(palette.color(c)) }
+            return turned[c]!
+        }
         let windows = deck.windows.map { w -> GPUAgent in
             let box = w.box ?? CellRect(x: 0, y: 0, width: 0, height: 0), first = cells.count
             for (i, cell) in w.grid.cells.enumerated() where i >= CellGrid.overscan * w.grid.cols {
@@ -263,8 +269,8 @@ final class Renderer {
                 func slot(_ glyph: MatrixCore.GlyphID) -> UInt32 { atlas.slot(for: glyph, flags: []) { String(Character(Unicode.Scalar(glyph) ?? " ")) } ?? 0 }
                 // Robot parts are drawn with the rain's glyphs, so they have none of their own.
                 let kind: UInt32 = part.map { 16 | [.inside: 0, .shell: 1, .lit: 2][$0]! << 5 } ?? 0
-                cells.append(GPUCell(glyph: part == nil ? slot(cell.now.glyph) : 0, fg: pack(cell.now.fg), bg: 0, line: 0,
-                                     was: was == nil ? slot(cell.was.glyph) : 0, wasFg: pack(cell.was.fg), start: Float(max(cell.start - epoch, -1000)),
+                cells.append(GPUCell(glyph: part == nil ? slot(cell.now.glyph) : 0, fg: color(cell.now.fg), bg: 0, line: 0,
+                                     was: was == nil ? slot(cell.was.glyph) : 0, wasFg: color(cell.was.fg), start: Float(max(cell.start - epoch, -1000)),
                                      duration: Float(cell.duration), heat: Float(cell.heat), flags: UInt32(cell.mode.rawValue) << 8 | kind))
             }
             return GPUAgent(area: SIMD4(Int32(box.x), Int32(box.y), Int32(box.width), Int32(box.height)), data: SIMD4(Int32(first), Int32(w.grid.cols), 0, 0),
@@ -281,6 +287,7 @@ final class Renderer {
     private func encode(_ pane: Pane, epoch: Double) -> Bool {
         if let done = encoded[pane.id], done.version == pane.version, done.epoch == epoch { return true }
         let s = pane.shown
+        let selection = pack(palette.color(RGB(24, 84, 56)))
         var out: [GPUCell] = []
         out.reserveCapacity(pane.grid.cells.count)
         // Neighbouring cells nearly always share colours, so remembering one answer saves most of the work.
@@ -304,15 +311,13 @@ final class Renderer {
             if now.flags.contains(.overline) { flags |= 2 }
             if now.flags.contains(.selected) { flags |= 8 }
             if glyph & GlyphAtlas.colorBit != 0 { flags |= 4 }
-            out.append(GPUCell(glyph: glyph, fg: c.fg, bg: now.flags.contains(.selected) ? pack(Self.selection) | 1 << 24 : c.bg, line: line,
+            out.append(GPUCell(glyph: glyph, fg: c.fg, bg: now.flags.contains(.selected) ? selection | 1 << 24 : c.bg, line: line,
                                was: old, wasFg: was.glyph == 0 ? c.fg : colors(was).fg,
                                start: Float(max(cell.start - epoch, -1000)), duration: Float(cell.duration), heat: Float(cell.heat), flags: flags))
         }
         encoded[pane.id] = (pane.version, epoch, out)
         return true
     }
-
-    private static let selection = RGB(24, 84, 56)
 
     private func pack(_ c: RGB) -> UInt32 { UInt32(c.r) << 16 | UInt32(c.g) << 8 | UInt32(c.b) }
 

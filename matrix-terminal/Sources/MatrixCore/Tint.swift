@@ -1,19 +1,26 @@
-// Brings the colours programs choose into the app's green world: brightness becomes a shade of green,
+// Brings the colours programs choose into the app's world: brightness becomes a shade of its main colour,
 // while reds stay red and yellows stay amber, because those carry meaning.
 import Foundation
 
 public enum Tint: Sendable {
-    case world, original
+    case world(Palette), original(Palette)
 
     /// The colours to draw a cell's text and background with.
     public func apply(fg: RGB, bg: RGB?) -> (fg: RGB, bg: RGB?) {
-        guard self == .world else { return (fg, bg) }
-        let back = bg.map { Self.shade($0, floor: 0.35) }
-        var front = Self.shade(fg, floor: 0.6)
+        let palette: Palette
+        switch self {
+        case .world(let p): palette = p
+        case .original(let p):
+            // Cells without colours of their own still take the main one, also when inverted.
+            func own(_ c: RGB) -> RGB { c == Theme.foreground ? p.foreground : c == Theme.background ? p.background : c }
+            return (own(fg), bg.map(own))
+        }
+        let back = bg.map { Self.shade($0, floor: 0.35, palette) }
+        var front = Self.shade(fg, floor: 0.6, palette)
         // The mapping may bring two colours closer. Where the program had readable text, keep it readable.
-        let behind = back ?? Theme.background
+        let behind = back ?? palette.background
         if Self.contrast(fg, bg ?? Theme.background) >= Self.readable {
-            let target = Self.luminance(behind) < 0.18 ? Self.hot : RGB(0, 0, 0)
+            let target = Self.luminance(behind) < 0.18 ? palette.hot : RGB(0, 0, 0)
             var step = 0.0
             let start = front
             while Self.contrast(front, behind) < Self.readable, step < 1 {
@@ -25,11 +32,9 @@ public enum Tint: Sendable {
     }
 
     static let readable = 3.0
-    /// The brightest green, the lab's HOT.
-    static let hot = RGB(214, 255, 232)
 
     /// `floor` is how much of its strongest channel a saturated colour counts for, so pure blue is not lost in the dark.
-    private static func shade(_ c: RGB, floor: Double) -> RGB {
+    private static func shade(_ c: RGB, floor: Double, _ palette: Palette) -> RGB {
         let r = Double(c.r) / 255, g = Double(c.g) / 255, b = Double(c.b) / 255
         let top = max(r, g, b), low = min(r, g, b)
         let light = max(0.2126 * r + 0.7152 * g + 0.0722 * b, floor * top)
@@ -46,7 +51,7 @@ public enum Tint: Sendable {
         func scale(_ full: RGB, _ at: Double, _ pale: RGB) -> RGB {  // black, the family's own colour at `at`, then its palest tone
             light <= at ? RGB(0, 0, 0).mixed(with: full, light / at) : full.mixed(with: pale, (light - at) / (1 - at))
         }
-        return scale(Theme.foreground, 0.7152, hot)
+        return scale(palette.foreground, 0.7152, palette.hot)
             .mixed(with: scale(RGB(255, 84, 71), 0.6, RGB(255, 214, 205)), red)
             .mixed(with: scale(RGB(242, 204, 84), 0.75, RGB(255, 244, 190)), amber)
     }

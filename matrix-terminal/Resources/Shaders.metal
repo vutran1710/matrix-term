@@ -22,6 +22,7 @@ struct Uniforms {
     float4 view;   // size in pixels, dividing lines' growth 0...1, cursor blink
     float4 door;   // size of the doorway when the zoom starts
     float4 rain;   // density
+    float4 main, pale;  // colours
 };
 
 struct Agent {
@@ -59,7 +60,9 @@ struct World {
 };
 
 constant uint COLOR_GLYPH = 1u << 31, HAS_BG = 1u << 24;
-constant float3 GREEN = float3(.30, .86, .50), HOT = float3(.84, 1, .91);
+// The main colour and its palest tone, designed in green. Wherever they are used, `u` is at hand.
+#define GREEN u.main.rgb
+#define HOT u.pale.rgb
 constant int RAIN_GLYPHS = 61, KEYS = 12, RIPPLES = 4;
 
 vertex float4 fullscreen(uint id [[vertex_id]]) {
@@ -161,6 +164,7 @@ static bool underlined(uint style, int2 l, int x, constant Uniforms &u) {
 // Premultiplied colour of the text at l inside cell c. occ: whether the cell holds text at all.
 static float4 text(const device Cell *k, float2 c, float2 l, thread float &occ, thread const World &w) {
     if (!k) return 0;
+    constant Uniforms &u = w.u;
     float t = w.u.time.x - k->start, a = t / max(k->duration, 1e-4), r = h2(c + k->start), s = 1;
     float3 now = rgb(k->fg), was = rgb(k->wasFg), col = now;
     uint mode = k->flags >> 8, glyph = 0;
@@ -296,7 +300,7 @@ static float4 shade(float2 g, bool live, thread const World &w) {
             bool tall = r.w > r.z;
             if (abs((tall ? along.y : along.x) - .5) * 2 > u.view.z) continue;
             occ = 1;
-            if ((tall ? off.x : off.y) < u.grid.w * .5 + .01) tx = float4(.13, .46, .28, 1);
+            if ((tall ? off.x : off.y) < u.grid.w * .5 + .01) tx = float4(GREEN * .53, 1);
         }
     }
     tx *= 1 - idle * .93;
