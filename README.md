@@ -28,6 +28,13 @@ move the app to Applications. It runs on Apple silicon and Intel, on macOS 14 or
 The app is not notarized by Apple, so macOS blocks the first start. To allow it, open System Settings, Privacy &
 Security, and choose **Open Anyway**.
 
+### Updates
+
+Once a day the app asks GitHub for the latest version. If there is a newer one, an **Update** button appears in the title
+bar; one click installs it and restarts. The app only accepts updates signed with this project's key. The daily check can
+be turned off in the settings, and **Check for Updates…** in the app menu asks at any time. Versions before 0.1.6 have to
+be replaced by hand once. A copy you build yourself does not check on its own.
+
 ### Build it yourself
 
 You need Apple's Command Line Tools (`xcode-select --install`); Xcode is not required.
@@ -99,7 +106,8 @@ MATRIX_STATS=1 build/MatrixTerminal.app/Contents/MacOS/MatrixTerminal   # key-to
 swift scripts/icon.swift                                              # redraws the icon
 ```
 
-Pull requests are checked, tested and built. Pushing a version tag such as `v0.2.0` publishes a release; a suffix,
+Pull requests are checked, tested and built. Pushing a version tag such as `v0.2.0` publishes a release, signed with the
+repository's secret `UPDATE_KEY`; a suffix,
 as in `v0.2.0-beta.1`, makes it a pre-release.
 
 ## Licence

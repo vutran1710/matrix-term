@@ -42,7 +42,13 @@ jobs:
 
           The app is not notarized by Apple, so macOS blocks the first start. To allow it, open
           System Settings, Privacy & Security, and choose Open Anyway.
+
+          From version 0.1.6 on, the app updates itself.
           NOTES
+      - name: Sign, so that installed copies accept it as an update
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: swift scripts/sign.swift "$ZIP"
       - name: Publish
         if: github.ref_type == 'tag'
         env:
@@ -50,4 +56,4 @@ jobs:
         run: |
           flags=(--verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes)
           case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sha256" "$ZIP.sig" "${flags[@]}"

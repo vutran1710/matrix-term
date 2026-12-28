@@ -229,15 +229,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     /// Calls `action` once nothing is running any more or the person agrees to end it.
-    func whenAllFree(_ action: @escaping () -> Void) {
-        whenFree(tabs.flatMap(\.tree.ids), "Quit?", action: action)
+    func whenAllFree(_ question: String, _ action: @escaping () -> Void) {
+        whenFree(tabs.flatMap(\.tree.ids), question, action: action)
     }
 
     // MARK: Questions
 
     private var question: QuestionBox?
 
-    private func ask(_ text: String, _ detail: String, agree: String, then action: @escaping () -> Void) {
+    func ask(_ text: String, _ detail: String, agree: String?, then action: @escaping () -> Void = {}) {
         endFind()
         closeSettings()
         dismissQuestion()
@@ -342,7 +342,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard settings == nil else { return closeSettings() }
         endFind()
         dismissQuestion()
-        let box = SettingsBox(font: Self.fontFamily, density: world.density)
+        let box = SettingsBox(font: Self.fontFamily, density: world.density, checksDaily: !UserDefaults.standard.bool(forKey: Updater.manualKey))
         box.fontChosen = { [unowned self] in
             UserDefaults.standard.set($0, forKey: Self.fontKey)
             setFont(fontSize)
@@ -351,6 +351,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
             UserDefaults.standard.set($0, forKey: Self.densityKey)
             applyLook()
         }
+        box.checksDailyChosen = { UserDefaults.standard.set(!$0, forKey: Updater.manualKey) }
         box.closed = { [unowned self] in closeSettings() }
         settings = box
         addSubview(box)

@@ -173,7 +173,7 @@ final class Recorder: @unchecked Sendable {
         view.inputContext?.selectedKeyboardInputSource = rest.isEmpty ? nil : rest
         print("source", view.inputContext?.selectedKeyboardInputSource ?? "nil")
     case "menu":
-        for item in NSApp.mainMenu!.items { if let i = item.submenu?.item(withTitle: rest) { NSApp.sendAction(i.action!, to: view, from: i) } }
+        for item in NSApp.mainMenu!.items { if let i = item.submenu?.item(withTitle: rest) { NSApp.sendAction(i.action!, to: view.responds(to: i.action!) ? view : NSApp.delegate, from: i) } }
     case "state": FileHandle.standardError.write(Data("visible \(window.occlusionState.contains(.visible)), ordered in \(window.isVisible), this desktop \(window.isOnActiveSpace), app hidden \(NSApp.isHidden), at \(window.frame)\n".utf8))
     case "hide": NSApp.hide(nil)
     case "show": NSApp.activate()

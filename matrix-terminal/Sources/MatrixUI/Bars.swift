@@ -14,6 +14,16 @@ final class BarButton: NSButton {
     init(_ title: String, selected isSelected: Bool = false, help: String, mark: NSColor? = nil, _ run: @escaping () -> Void) {
         self.run = run
         super.init(frame: .zero)
+        isBordered = false
+        wantsLayer = true
+        refusesFirstResponder = true  // typing always goes to the terminal
+        target = self
+        action = #selector(pressed)
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        show(title, selected: isSelected, help: help, mark: mark)
+    }
+
+    func show(_ title: String, selected isSelected: Bool, help: String, mark: NSColor? = nil) {
         let shorten = NSMutableParagraphStyle()
         // The end of a path is what tells folders apart.
         shorten.lineBreakMode = title.hasPrefix("~") || title.hasPrefix("/") ? .byTruncatingHead : .byTruncatingTail
@@ -23,14 +33,9 @@ final class BarButton: NSButton {
         text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: isSelected ? ink : muted]))
         text.addAttribute(.paragraphStyle, value: shorten, range: NSRange(location: 0, length: text.length))
         attributedTitle = text
-        isBordered = false
-        wantsLayer = true
         layer?.backgroundColor = isSelected ? selected.cgColor : nil
         toolTip = help
-        refusesFirstResponder = true  // typing always goes to the terminal
-        target = self
-        action = #selector(pressed)
-        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        invalidateIntrinsicContentSize()
     }
 
     override var intrinsicContentSize: NSSize { NSSize(width: ceil(attributedTitle.size().width) + 24, height: 24) }
@@ -44,7 +49,9 @@ final class TabBar: NSView {
     var select: (Int) -> Void = { _ in }
     var newTab: () -> Void = {}
     var split: () -> Void = {}
+    var update: () -> Void = {}
     private let tabs = NSStackView(), actions = NSStackView()
+    private lazy var updateButton = BarButton("Update", selected: true, help: "") { [unowned self] in update() }
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 400, height: 32))
@@ -60,11 +67,19 @@ final class TabBar: NSView {
             tabs.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
             actions.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
         ])
+        updateButton.isHidden = true
+        actions.addArrangedSubview(updateButton)
         actions.addArrangedSubview(BarButton("New tab", help: "New tab (⌘T)") { [unowned self] in newTab() })
         actions.addArrangedSubview(BarButton("Split", help: "Split pane (⌘D)") { [unowned self] in split() })
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    /// The button for a newer version, or nil for none.
+    func showUpdate(_ update: (text: String, help: String)?) {
+        updateButton.isHidden = update == nil
+        if let update { updateButton.show(update.text, selected: true, help: update.help) }
+    }
 
     /// A tab with an agent carries a small square in the colour of its state.
     func show(_ items: [(title: String, state: AgentRun.State?)], current: Int) {
@@ -80,11 +95,11 @@ final class TabBar: NSView {
     }
 }
 
-/// A question in the middle of the window. Return agrees, Escape does not.
+/// A question in the middle of the window. Return agrees, Escape does not. Without a word for agreeing it is a message.
 final class QuestionBox: NSView {
     private let answer: (Bool) -> Void
 
-    init(_ question: String, _ detail: String, agree: String, answer: @escaping (Bool) -> Void) {
+    init(_ question: String, _ detail: String, agree: String?, answer: @escaping (Bool) -> Void) {
         self.answer = answer
         super.init(frame: .zero)
         wantsLayer = true
@@ -99,9 +114,8 @@ final class QuestionBox: NSView {
             l.preferredMaxLayoutWidth = 400
             return l
         }
-        let buttons = NSStackView(views: [
-            BarButton("Cancel  esc", help: "Cancel (Escape)") { answer(false) },
-            BarButton("\(agree)  ⏎", selected: true, help: "\(agree) (Return)") { answer(true) },
+        let buttons = NSStackView(views: (agree == nil ? [] : [BarButton("Cancel  esc", help: "Cancel (Escape)") { answer(false) }]) + [
+            BarButton("\(agree ?? "OK")  ⏎", selected: true, help: "\(agree ?? "OK") (Return)") { answer(true) },
         ])
         let all = NSStackView(views: [label(question, 15, ink), label(detail, 12, muted), buttons])
         all.orientation = .vertical

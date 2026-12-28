@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 product=${1:-MatrixTerminal}
-version=${VERSION:-0.1.0}
+version=${VERSION:-0.0.0}  # 0.0.0 does not look for updates by itself
 if [[ -n ${UNIVERSAL:-} ]]; then triples=(arm64-apple-macosx x86_64-apple-macosx); else triples=("$(uname -m)-apple-macosx"); fi
 binaries=()
 for triple in $triples; do

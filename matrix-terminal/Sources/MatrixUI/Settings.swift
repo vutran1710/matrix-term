@@ -8,12 +8,20 @@ final class SettingsBox: NSView, NSTableViewDataSource, NSTableViewDelegate {
     var fontChosen: (String?) -> Void = { _ in }
     /// 1 is the density the preset was tuned with.
     var densityChosen: (Double) -> Void = { _ in }
+    var checksDailyChosen: (Bool) -> Void = { _ in }
     var closed: () -> Void = {}
 
+    private var checksDaily: Bool
+    private lazy var updates = BarButton("", help: "") { [unowned self] in
+        checksDaily.toggle()
+        showUpdates()
+        checksDailyChosen(checksDaily)
+    }
     private let families: [String?] = [nil] + monospacedFamilies()
     private let table = FontTable(), slider = SquareSlider(), amount = NSTextField(labelWithString: "")
 
-    init(font: String?, density: Double) {
+    init(font: String?, density: Double, checksDaily: Bool) {
+        self.checksDaily = checksDaily
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = srgb(0x07130D).cgColor
@@ -56,10 +64,12 @@ final class SettingsBox: NSView, NSTableViewDataSource, NSTableViewDelegate {
         amount.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         amount.textColor = ink
         showAmount()
+        showUpdates()
 
-        let gap = NSView(), buttonGap = NSView(), hint = label("↑↓ font  ←→ rain", 11, muted)
+        let gap = NSView(), updateGap = NSView(), buttonGap = NSView(), hint = label("↑↓ font  ←→ rain", 11, muted)
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let heading = NSStackView(views: [label("Rain density", 12, muted), gap, amount])
+        let checking = NSStackView(views: [label("Check for updates daily", 12, muted), updateGap, updates])
         let buttons = NSStackView(views: [
             hint, buttonGap,
             BarButton("Defaults", help: "Built-in font, 100% rain") { [unowned self] in
@@ -69,13 +79,14 @@ final class SettingsBox: NSView, NSTableViewDataSource, NSTableViewDelegate {
             },
             BarButton("Done  esc", selected: true, help: "Close (Escape)") { [unowned self] in closed() },
         ])
-        let all = NSStackView(views: [label("Settings", 15, ink), label("Font", 12, muted), list, heading, slider, buttons])
+        let all = NSStackView(views: [label("Settings", 15, ink), label("Font", 12, muted), list, heading, slider, checking, buttons])
         all.orientation = .vertical
         all.alignment = .leading
         all.spacing = 8
         all.setCustomSpacing(16, after: all.arrangedSubviews[0])
         all.setCustomSpacing(18, after: list)
-        all.setCustomSpacing(18, after: slider)
+        all.setCustomSpacing(12, after: slider)
+        all.setCustomSpacing(18, after: checking)
         all.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
         all.translatesAutoresizingMaskIntoConstraints = false
         addSubview(all)
@@ -88,7 +99,7 @@ final class SettingsBox: NSView, NSTableViewDataSource, NSTableViewDelegate {
             all.leadingAnchor.constraint(equalTo: leadingAnchor), all.trailingAnchor.constraint(equalTo: trailingAnchor),
             all.topAnchor.constraint(equalTo: topAnchor), all.bottomAnchor.constraint(equalTo: bottomAnchor),
             width, height,
-        ] + [list, heading, slider, buttons].map { $0.widthAnchor.constraint(equalTo: all.widthAnchor, constant: -40) })
+        ] + [list, heading, slider, checking, buttons].map { $0.widthAnchor.constraint(equalTo: all.widthAnchor, constant: -40) })
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -108,6 +119,8 @@ final class SettingsBox: NSView, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     private func showAmount() { amount.stringValue = "\(Int((slider.doubleValue * 100).rounded()))%" }
+
+    private func showUpdates() { updates.show(checksDaily ? "On" : "Off", selected: checksDaily, help: "Asks GitHub once a day for the latest version") }
 
     // Clicks beside the controls must not fall through to the terminal.
     override func mouseDown(with _: NSEvent) {}

@@ -16,6 +16,7 @@ import MatrixCore
     /// Nothing is running, or the person agreed to end it.
     private var mayEnd = false
     private let started = Date.now
+    private let updater = Updater()
 
     func applicationDidFinishLaunching(_: Notification) {
         // A held key has to repeat in a terminal, not open the accent menu.
@@ -57,6 +58,19 @@ import MatrixCore
         window.setFrameAutosaveName("terminal")
         window.makeFirstResponder(view)
         window.makeKeyAndOrderFront(nil)
+
+        view.tabBar.update = { [unowned self] in updater.install() }
+        updater.show = { [unowned self] in view.tabBar.showUpdate($0) }
+        updater.tell = { [unowned self] in view.ask($0, $1, agree: nil) }
+        updater.restart = { [unowned self] swap in
+            view.whenAllFree("Restart to update?") { [unowned self] in
+                do { try swap() } catch {
+                    return view.ask("The update could not be installed.", error.localizedDescription, agree: nil)
+                }
+                end()
+            }
+        }
+        updater.start()
     }
 
     func windowShouldClose(_: NSWindow) -> Bool {
@@ -67,16 +81,20 @@ import MatrixCore
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         guard let view, !allEnded else { return .terminateNow }
         guard mayEnd else {
-            view.whenAllFree { [unowned self] in
-                mayEnd = true
-                // From the run loop, because terminating waits there for the shells to end.
-                RunLoop.main.perform { NSApp.terminate(nil) }
-            }
+            view.whenAllFree("Quit?") { [unowned self] in end() }
             return .terminateCancel
         }
         view.closeAll()
         return .terminateLater  // answered by shellsEnded, a second away at most
     }
+
+    private func end() {
+        mayEnd = true
+        // From the run loop, because terminating waits there for the shells to end.
+        RunLoop.main.perform { NSApp.terminate(nil) }
+    }
+
+    @objc private func checkForUpdates(_: Any?) { updater.check() }
 
     private func shellsEnded(_ status: Int32) {
         allEnded = true
@@ -100,7 +118,8 @@ import MatrixCore
         }
         let sections: [(String, [NSMenuItem])] = [
             (name, [
-                item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(),
+                item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                item("Check for Updates…", #selector(checkForUpdates(_:))), .separator(),
                 item("Settings…", #selector(TerminalView.showSettings(_:)), ","), .separator(),
                 item("Hide \(name)", #selector(NSApplication.hide(_:)), "h"),
                 item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
