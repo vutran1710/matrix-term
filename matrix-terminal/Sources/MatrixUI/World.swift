@@ -128,7 +128,7 @@ final class World {
         busyUntil = max(busyUntil, time + Self.rippleLife)
     }
 
-    private static let rippleLife = 2.0
+    private static let rippleLife = 1.3
 
     // MARK: Time
 

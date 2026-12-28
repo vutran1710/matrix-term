@@ -250,9 +250,9 @@ static float3 ripple(float2 screen, thread const World &w) {
         float4 k = w.ripples[i];
         if (k.z < 0) continue;
         float2 d = (screen - k.xy) * float2(w.cell.x / w.cell.y, 1);  // in rows, so the rings are round
-        float far = length(d), behind = k.z * 26 - far;
+        float far = length(d), behind = k.z * 13 - far;
         if (behind < 0) continue;
-        float wave = cos(behind * .85) * exp(-behind * .17) * smoothstep(0.0, .8, behind) * exp(-k.z * 1.3);
+        float wave = cos(behind * .85) * exp(-behind * .17) * smoothstep(0.0, .8, behind) * exp(-k.z * 3.2);
         r.xy += d / max(far, .5) * float2(4, 2.4) * wave;
         r.z += max(0.0, wave);
     }
