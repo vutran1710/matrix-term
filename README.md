@@ -7,7 +7,9 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-2ea043" alt="macOS 14 or later">
 </p>
 
-https://github.com/user-attachments/assets/98150283-0d40-4763-81ee-fdd36253add7
+<p align="center">Turn the sound on.</p>
+
+https://github.com/user-attachments/assets/e5057375-60b0-494b-ad1d-5e586cdc3d20
 
 The rain is not a background. It falls through the same grid, in the same font, as your text. A passing drop
 lights up the letters it touches, every key you press sends a streak down its column, a click sends a ripple through the rain, and output decodes itself
