@@ -20,7 +20,7 @@ final class Renderer {
     private struct Uniforms {
         var background: SIMD4<Float>
         var place, grid, count, more: SIMD4<Int32>
-        var time, tune, zoom, view, door: SIMD4<Float>
+        var time, tune, zoom, view, door, rain: SIMD4<Float>
     }
 
     private struct GPUAgent {
@@ -49,8 +49,8 @@ final class Renderer {
     private let queued = OSAllocatedUnfairLock(initialState: 0)
     private var glow, sharp, soft, spare: MTLTexture?
 
-    init(fontPixels: CGFloat) {
-        atlas = GlyphAtlas(device: device, pixelSize: fontPixels)
+    init(font: String?, pixels: CGFloat) {
+        atlas = GlyphAtlas(device: device, family: font, pixelSize: pixels)
         commands = device.makeCommandQueue()!
         do {
             let library = try device.makeLibrary(source: String(contentsOf: resource("Shaders.metal"), encoding: .utf8), options: nil)
@@ -71,8 +71,8 @@ final class Renderer {
         }
     }
 
-    func setFont(pixels: CGFloat) {
-        atlas = GlyphAtlas(device: device, pixelSize: pixels)
+    func setFont(_ family: String?, pixels: CGFloat) {
+        atlas = GlyphAtlas(device: device, family: family, pixelSize: pixels)
     }
 
     var isBusy: Bool { queued.withLock { $0 >= 3 } }
@@ -85,7 +85,7 @@ final class Renderer {
         while !panes.allSatisfy({ encode($0, epoch: epoch) }) {
             // Frames in flight still read the old tiles, so a full atlas is replaced, not emptied.
             if let larger = atlas.larger() { atlas = larger } else {
-                atlas = GlyphAtlas(device: device, pixelSize: atlas.pixelSize)
+                atlas = GlyphAtlas(device: device, family: atlas.family, pixelSize: atlas.pixelSize)
                 break
             }
         }
@@ -112,7 +112,8 @@ final class Renderer {
             zoom: world.zoom.map { SIMD4($0.back ? 2 : 1, Float((world.time - $0.start) / $0.duration), Float($0.center.x), Float($0.center.y)) } ?? .zero,
             view: SIMD4(Float(target.width), Float(target.height),
                         motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink)),
-            door: world.zoom.map { SIMD4(Float($0.size.x), Float($0.size.y), 0, 0) } ?? .zero
+            door: world.zoom.map { SIMD4(Float($0.size.x), Float($0.size.y), 0, 0) } ?? .zero,
+            rain: SIMD4(Float(world.density), 0, 0, 0)
         )
         let agents = gpuAgents(world.agents, epoch: epoch)
         var keys = (0..<12).map { i -> SIMD4<Float> in
@@ -120,6 +121,11 @@ final class Renderer {
             let k = world.drops[i]
             guard let area = world.scene.panes.first(where: { $0.id == k.pane })?.area else { return SIMD4(0, 0, -1, 0) }
             return SIMD4(Float(k.x) + Float(area.x), Float(k.y) + Float(area.y), Float(world.time - k.start), Float(k.pane))
+        }
+        let ripples = (0..<4).map { i -> SIMD4<Float> in
+            guard i < world.ripples.count else { return SIMD4(0, 0, -1, 0) }
+            let r = world.ripples[i]
+            return SIMD4(Float(r.x), Float(r.y), Float(world.time - r.start), 0)
         }
         var zones = (0..<2).map { i -> GPUZone in
             guard i < world.zones.count else { return GPUZone(area: .zero, light: .zero) }
@@ -162,6 +168,7 @@ final class Renderer {
             }
             e.setFragmentBytes(&keys, length: keys.count * MemoryLayout<SIMD4<Float>>.stride, index: 2)
             e.setFragmentBytes(&zones, length: zones.count * MemoryLayout<GPUZone>.stride, index: 3)
+            e.setFragmentBytes(ripples, length: ripples.count * MemoryLayout<SIMD4<Float>>.stride, index: 12)
             e.setFragmentBuffer(agents.cells, offset: 0, index: 10)
             e.setFragmentBytes(agents.windows, length: agents.windows.count * MemoryLayout<GPUAgent>.stride, index: 11)
             e.setFragmentBytes(atlas.rain, length: atlas.rain.count * 4, index: 4)

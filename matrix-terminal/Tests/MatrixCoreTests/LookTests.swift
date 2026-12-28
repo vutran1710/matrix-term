@@ -65,3 +65,10 @@ private func text(_ c: RGB) -> RGB { Tint.world.apply(fg: c, bg: nil).fg }
         #expect(chosen.adapted(reduceMotion: reduceMotion, lowPower: lowPower) == expected)
     }
 }
+
+@Suite struct FontTests {
+    @Test(arguments: [("Menlo", true), ("Courier New", true), ("Helvetica", false), ("Times New Roman", false)])
+    func onlyMonospacedFamiliesAreOffered(family: String, offered: Bool) {
+        #expect(monospacedFamilies().contains(family) == offered)
+    }
+}

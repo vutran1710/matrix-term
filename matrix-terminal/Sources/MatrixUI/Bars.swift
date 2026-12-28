@@ -2,13 +2,13 @@
 import AppKit
 import MatrixCore
 
-private func srgb(_ hex: Int) -> NSColor {
+func srgb(_ hex: Int) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
 }
 
-private let ink = srgb(0xD6FFE8), muted = srgb(0x7FA891), selected = srgb(0x12301F)
+let ink = srgb(0xD6FFE8), muted = srgb(0x7FA891), selected = srgb(0x12301F)
 
-private final class BarButton: NSButton {
+final class BarButton: NSButton {
     private let run: () -> Void
 
     init(_ title: String, selected isSelected: Bool = false, help: String, mark: NSColor? = nil, _ run: @escaping () -> Void) {

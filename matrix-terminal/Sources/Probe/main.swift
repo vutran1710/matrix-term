@@ -114,9 +114,10 @@ final class Recorder: @unchecked Sendable {
     let words = rest.split(separator: " ").map(String.init), numbers = words.compactMap(Double.init)
     guard let window = NSApp.windows.first(where: { $0.contentView is any NSTextInputClient }), let view = window.contentView else { return }
     func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double) {
-        NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: view.bounds.height - y), modifierFlags: [],
+        // Queued, not sent: buttons and sliders wait for the release in the queue.
+        NSApp.postEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: view.bounds.height - y), modifierFlags: [],
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                           eventNumber: 0, clickCount: 1, pressure: 1)!)
+                                           eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
     }
     switch parts.first {
     case "type": try await type(rest, every: 0.004)
@@ -157,7 +158,11 @@ final class Recorder: @unchecked Sendable {
         recorder = nil
     case "drag":
         mouse(.leftMouseDown, numbers[0], numbers[1])
-        mouse(.leftMouseDragged, numbers[2], numbers[3])
+        for step in 1...10 {
+            try await Task.sleep(for: .seconds(0.02))
+            let part = Double(step) / 10
+            mouse(.leftMouseDragged, numbers[0] + (numbers[2] - numbers[0]) * part, numbers[1] + (numbers[3] - numbers[1]) * part)
+        }
         mouse(.leftMouseUp, numbers[2], numbers[3])
     case "wheel":
         let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(numbers[0]), wheel2: 0, wheel3: 0)!

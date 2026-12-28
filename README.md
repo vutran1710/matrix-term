@@ -10,7 +10,7 @@
 https://github.com/user-attachments/assets/c9efa9ed-2c94-4de0-994f-56c3af85544b
 
 The rain is not a background. It falls through the same grid, in the same font, as your text. A passing drop
-lights up the letters it touches, every key you press sends a streak down its column, and output decodes itself
+lights up the letters it touches, every key you press sends a streak down its column, a click sends a ripple through the rain, and output decodes itself
 out of the code. Underneath is a proper terminal, built to be used all day.
 
 - **Dive between tabs.** The cursor opens into a glowing doorway and the camera flies through it.
@@ -49,6 +49,7 @@ open build/MatrixTerminal.app
 | <kbd>⌘⌥←</kbd> <kbd>⌘⌥→</kbd> | Move between panes |
 | <kbd>⌘F</kbd>, <kbd>⌘G</kbd> | Find, find next |
 | <kbd>⌘K</kbd> | Clear; the old text falls away |
+| <kbd>⌘,</kbd> | Settings |
 | <kbd>⌘</kbd>-click | Open a link |
 
 The left Option key acts as Alt. The right one types symbols as usual.
@@ -75,6 +76,9 @@ Claude Code reports its states through [hooks](matrix-terminal/Resources/shell/a
 one run. Your own Claude settings are never changed. Passing your own `--settings` as well is untested.
 
 ## Look
+
+Settings (<kbd>⌘,</kbd>) has the font, any monospaced one you have installed, and how dense the rain is. Changes show at once.
+What a font lacks, such as the rain's katakana, comes from the built-in one.
 
 The Effects menu has four presets: **Daily**, **Cinematic** (the default), **Overload** and **Still**. Program
 colours are tinted into the green world, with reds and ambers kept because they carry meaning; **Original Colours**

@@ -47,7 +47,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     init(size: NSSize) throws {
         presets = try Motion.load(from: resource("presets.json"))
         world = World(motion: presets[Self.presetInUse]!, agents: try AgentDeck())
-        renderer = Renderer(fontPixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
+        renderer = Renderer(font: Self.fontFamily, pixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
         super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
@@ -239,6 +239,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func ask(_ text: String, _ detail: String, agree: String, then action: @escaping () -> Void) {
         endFind()
+        closeSettings()
         dismissQuestion()
         let box = QuestionBox(text, detail, agree: agree) { [unowned self] agreed in
             dismissQuestion()
@@ -333,9 +334,46 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         redraw()
     }
 
+    // MARK: Settings
+
+    private var settings: SettingsBox?
+
+    @objc func showSettings(_: Any?) {
+        guard settings == nil else { return closeSettings() }
+        endFind()
+        dismissQuestion()
+        let box = SettingsBox(font: Self.fontFamily, density: world.density)
+        box.fontChosen = { [unowned self] in
+            UserDefaults.standard.set($0, forKey: Self.fontKey)
+            setFont(fontSize)
+        }
+        box.densityChosen = { [unowned self] in
+            UserDefaults.standard.set($0, forKey: Self.densityKey)
+            applyLook()
+        }
+        box.closed = { [unowned self] in closeSettings() }
+        settings = box
+        addSubview(box)
+        NSLayoutConstraint.activate([
+            box.centerXAnchor.constraint(equalTo: centerXAnchor), box.centerYAnchor.constraint(equalTo: centerYAnchor),
+            box.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -16), box.heightAnchor.constraint(lessThanOrEqualTo: heightAnchor, constant: -16),
+        ])
+        box.focus()
+        redraw()
+    }
+
+    private func closeSettings() {
+        guard let settings else { return }
+        settings.removeFromSuperview()
+        self.settings = nil
+        window?.makeFirstResponder(self)
+        redraw()
+    }
+
     // MARK: Find
 
     @objc func find(_: Any?) {
+        closeSettings()
         dismissQuestion()
         addSubview(findBar)
         placeFindBar()
@@ -425,7 +463,10 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: Look
 
-    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch"
+    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch", fontKey = "font", densityKey = "rainDensity"
+
+    /// nil is the built-in font.
+    private static var fontFamily: String? { UserDefaults.standard.string(forKey: fontKey) }
 
     private static var chosenPreset: Motion.Preset { UserDefaults.standard.string(forKey: presetKey).flatMap(Motion.Preset.init) ?? .cinematic }
 
@@ -436,6 +477,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func applyLook() {
         world.motion = presets[Self.presetInUse]!
+        world.density = UserDefaults.standard.object(forKey: Self.densityKey) as? Double ?? 1
         renderer.tint = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .original : .world
         redraw()
     }
@@ -508,7 +550,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private func setFont(_ size: CGFloat) {
         fontSize = min(max(size, 7), 48)
-        renderer.setFont(pixels: (fontSize * scale).rounded())
+        renderer.setFont(Self.fontFamily, pixels: (fontSize * scale).rounded())
         fit()
     }
 
@@ -662,10 +704,13 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseDown(with event: NSEvent) {
+        closeSettings()
         window?.makeFirstResponder(self)
         let (x, y) = windowCell(event.locationInWindow)
         if let agent = world.agents.window(atX: x, y: y) { return visit(agent) }
         activatePane(under: event)
+        world.clicked(x: x, y: y)
+        redraw()
         guard event.modifierFlags.contains(.command) else { return down(.left, event) }
         let at = point(event)
         Task { if let url = await session.link(at: at) { NSWorkspace.shared.open(url) } }
@@ -695,6 +740,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func otherMouseUp(with event: NSEvent) { up(.middle, event) }
 
     override func mouseMoved(with event: NSEvent) {
+        if let settings, settings.frame.contains(convert(event.locationInWindow, from: nil)) { return NSCursor.arrow.set() }
         world.wake()
         moved(nil, event)
         guard event.modifierFlags.contains(.command) else { return NSCursor.iBeam.set() }

@@ -21,6 +21,7 @@ struct Uniforms {
     float4 zoom;   // 0 none, 1 forwards, 2 back; progress; centre of the doorway
     float4 view;   // size in pixels, dividing lines' growth 0...1, cursor blink
     float4 door;   // size of the doorway when the zoom starts
+    float4 rain;   // density
 };
 
 struct Agent {
@@ -50,6 +51,7 @@ struct World {
     constant int4 *lines;
     int paneCount, lineCount;
     constant Key *keys;
+    constant float4 *ripples;  // cell, age or -1
     constant Zone *zones;
     constant uint *rain;
     texture2d<float> mono, color, glow;
@@ -58,7 +60,7 @@ struct World {
 
 constant uint COLOR_GLYPH = 1u << 31, HAS_BG = 1u << 24;
 constant float3 GREEN = float3(.30, .86, .50), HOT = float3(.84, 1, .91);
-constant int RAIN_GLYPHS = 61, KEYS = 12;
+constant int RAIN_GLYPHS = 61, KEYS = 12, RIPPLES = 4;
 
 vertex float4 fullscreen(uint id [[vertex_id]]) {
     return float4(float2((id << 1) & 2, id & 2) * 2 - 1, 0, 1);
@@ -75,21 +77,24 @@ static float h2(float2 p) {
 // Rows a column's rain falls per second: 4 to 60. Each doubling is equally likely, so half the columns stay below 16.
 static float speed(float x, float seed) { return 4 * pow(15.0, h1(x * 3.1 + seed)); }
 
+// How likely each drop is to exist, for rain of the given strength.
+static float density(float amt, constant Uniforms &u) { return min(1.0, (.18 + .62 * amt) * u.rain.x); }
+
 // MARK: Glow
 
 // Some drops carry a charge and glow, each with its own strength and flicker. y is continuous, so the light is smooth.
 static float charge(float x, float y, float dens, float t, float rt) {
     float h = h1(x + 3), per = 26 + 44 * h1(x * 1.7 + 3), sp = speed(x, 3), z = (rt * sp - y) / per + h * 7, n = floor(z), d = fract(z) * per;
-    if (h2(float2(x + 3, n)) > dens) return 0;
+    if (h2(float2(x + 3, n)) >= dens) return 0;
     float r = h2(float2(x * 1.9 + 11, n + 5));
     if (r < .62) return 0;
     return (r - .45) * 1.8 * (.72 + .28 * sin(t * (1.5 + 4 * h) + r * 40)) * exp(-d / (3.5 + 6 * h)) * smoothstep(0.0, .8, d);
 }
 
 // Now and then a single character flares up by itself.
-static float flare(float2 c, float time) {
-    float t = time * .36 + h2(c) * 13;
-    return h2(c + floor(t) * 7.7) > .990 ? pow(sin(fract(t) * 3.1416), 2) : 0;
+static float flare(float2 c, constant Uniforms &u) {
+    float t = u.time.x * .36 + h2(c) * 13;
+    return h2(c + floor(t) * 7.7) > 1 - .01 * u.rain.x ? pow(sin(fract(t) * 3.1416), 2) : 0;
 }
 
 static int paneAt(float2 c, constant Pane *panes, int count) {
@@ -103,14 +108,14 @@ static int paneAt(float2 c, constant Pane *panes, int count) {
 fragment float4 glow(float4 position [[position]], constant Uniforms &u [[buffer(0)]], constant Pane *panes [[buffer(5)]]) {
     float2 q = float2(position.x - .5, position.y * .5), gc = float2(q.x, floor(q.y));
     int pane = paneAt(gc, panes, u.count.x);
-    float off = pane >= 0 ? panes[pane].shape.z : 0, y = q.y + off, cy = gc.y + off, dens = .18 + .62 * min(1.0, max(u.time.z, u.time.w)), fh = 0;
+    float off = pane >= 0 ? panes[pane].shape.z : 0, y = q.y + off, cy = gc.y + off, dens = density(min(1.0, max(u.time.z, u.time.w)), u), fh = 0;
     // Light runs up and down its own column, never sideways.
     float halo = charge(gc.x, y, dens, u.time.x, u.time.y);
     for (int k = -7; k <= 7; k++) {
         float n = cy + k, dy = y - n - .5;
-        fh += flare(float2(gc.x, n), u.time.x) * exp(-dy * dy * .085);
+        fh += flare(float2(gc.x, n), u) * exp(-dy * dy * .085);
     }
-    return float4(halo * .5, fh * .5, charge(gc.x, cy + .5, dens, u.time.x, u.time.y), flare(float2(gc.x, cy), u.time.x));
+    return float4(halo * .5, fh * .5, charge(gc.x, cy + .5, dens, u.time.x, u.time.y), flare(float2(gc.x, cy), u));
 }
 
 // MARK: Text
@@ -201,7 +206,7 @@ static float4 text(const device Cell *k, float2 c, float2 l, thread float &occ, 
 static float2 drops(float2 c, float seed, float dens, float rt) {
     float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y) / per + h * 7, d = fract(z) * per;
-    if (h2(float2(c.x + seed, floor(z))) > dens) return 0;
+    if (h2(float2(c.x + seed, floor(z))) >= dens) return 0;
     return float2(exp(-d / (5 + 9 * h)), step(d, 1.0));
 }
 
@@ -209,7 +214,7 @@ static float2 drops(float2 c, float seed, float dens, float rt) {
 static float halo(float2 c, float seed, float dens, float rt) {
     float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y + .5) / per + h * 7, d = fract(z) * per;
-    if (h2(float2(c.x + seed, floor(z))) > dens) return 0;
+    if (h2(float2(c.x + seed, floor(z))) >= dens) return 0;
     return exp(-d / (5 + 9 * h)) * smoothstep(0.0, 1.4, d);
 }
 
@@ -236,6 +241,22 @@ static float2 keyLight(float2 c, int pane, thread const World &w) {
         r.x = max(r.x, .5 * (1 - smoothstep(.4, 1.6, ring)) * exp(-t * 5) * step(.35, h2(c)));
     }
     return r * w.u.tune.x;
+}
+
+// Rings that run outwards from a click. xy: how far they push the rain aside, in cells; z: their light.
+static float3 ripple(float2 screen, thread const World &w) {
+    float3 r = 0;
+    for (int i = 0; i < RIPPLES; i++) {
+        float4 k = w.ripples[i];
+        if (k.z < 0) continue;
+        float2 d = (screen - k.xy) * float2(w.cell.x / w.cell.y, 1);  // in rows, so the rings are round
+        float far = length(d), behind = k.z * 26 - far;
+        if (behind < 0) continue;
+        float wave = cos(behind * .85) * exp(-behind * .17) * smoothstep(0.0, .8, behind) * exp(-k.z * 1.3);
+        r.xy += d / max(far, .5) * float2(4, 2.4) * wave;
+        r.z += max(0.0, wave);
+    }
+    return float3(floor(r.xy * w.u.tune.x + .5), min(1.0, r.z) * w.u.tune.x);
 }
 
 static bool holds(const device Cell *k) { return k && k->glyph != 0; }
@@ -286,20 +307,22 @@ static float4 shade(float2 g, bool live, thread const World &w) {
     float3 c = painted ? mix(rgb(k->bg), u.background.rgb, idle * .93) : u.background.rgb;
     float open = painted ? 0 : 1;            // rain and light stay off cells a program has painted
 
-    float amt = min(1.0, max(u.time.z, idle) + boost), dn = .18 + .62 * amt;
-    float2 rc = gc + float2(0, rows), rb = amt > .002 ? drops(rc, 3, dn, RT) : 0, kb = inside ? keyLight(rc, P.data.w, w) : 0;
+    float amt = min(1.0, max(u.time.z, idle) + boost), dn = density(amt, u);
+    float2 rc = gc + float2(0, rows), kb = inside ? keyLight(rc, P.data.w, w) : 0;
+    float3 ring = ripple(screen, w);
+    float2 fc = rc - ring.xy, rb = amt > .002 ? drops(fc, 3, dn, RT) : 0;  // where the rain here comes from
     if (inside) {                            // the cursor is the head of a standing stream
         float2 d = floor((P.trail.zw - float2(0, P.state.x)) / cell + .5) - gc;
         if (abs(d.x) < .5 && d.y > 0) kb.x = max(kb.x, .5 * drip * P.cursor.w * exp(-d.y / 4) * (.75 + .25 * sin(T * 5 + d.y * 1.6)));
     }
-    float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12), far = amt > .002 ? drops(rc, 71, dn, RT).x * .35 : 0;
+    float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12), far = amt > .002 ? drops(fc, 71, dn, RT).x * .35 : 0;
 
     // An empty cell: the light shows a rain glyph. A cell with text: the same light falls on the text.
     float beside = inside && (holds(cellAt(gc - float2(1, 0), P, w)) || holds(cellAt(gc + float2(1, 0), P, w))) ? 1 : 0;
     float room = (1 - occ) * (1 - min(1.0, tx.a)) * (1 - .8 * beside * (1 - idle)) * open;
     // The rain shines brighter than in the lab and every stream has a halo. The light it throws on text is unchanged.
     float lit = max(rb.x, far) * gain * 1.45 + kb.x, head = max(rb.y * min(1.0, gain * 1.6), kb.y), pool = 0, across = l.x / cell.x - .5;
-    c += GREEN * halo(float2(rc.x, tg.y / cell.y + rows), 3, dn, RT) * .24 * min(1.0, gain * 1.6) * exp(-across * across * 7) * (1 - .7 * occ) * (1 - idle * .3) * open;
+    c += GREEN * halo(float2(fc.x, tg.y / cell.y + rows - ring.y), 3, dn, RT) * .24 * min(1.0, gain * 1.6) * exp(-across * across * 7) * (1 - .7 * occ) * (1 - idle * .3) * open;
 
     if (u.tune.z > 0 && amt > .002) {        // random glow: rg a soft halo, ba this cell's own charge and flare
         constexpr sampler smooth(filter::linear, address::clamp_to_edge);
@@ -312,6 +335,10 @@ static float4 shade(float2 g, bool live, thread const World &w) {
         lit = max(lit, max(pool, max(own.b * 2.3, own.a * 2.1) * s));
         head = max(head, max(smoothstep(.55, .95, own.b), smoothstep(.3, .9, own.a)) * s);
     }
+    lit = max(lit, ring.z * 1.9);
+    head = max(head, smoothstep(.3, .75, ring.z));
+    pool = max(pool, ring.z * .8);
+    c += GREEN * ring.z * .2 * open;
     for (int i = 0; i < u.more.y; i++) {   // a zone of cells lights up inside a blinking border
         Zone z = w.zones[i];
         if (z.fill <= .001) continue;
@@ -333,7 +360,7 @@ static float4 shade(float2 g, bool live, thread const World &w) {
         if (within) c += GREEN * z.fill * .02 * open;
         c += GREEN * (.50 * (1 - smoothstep(dpr * .5, dpr * .5 + 1, D)) + .07 * exp(-D / (cell.y * .2))) * z.border * open;
     }
-    if (lit * room > .004) c += mix(GREEN * lit, HOT * max(lit, head), min(1.0, head * 1.2)) * mask(rainGlyph(rc, 3, w), l, w) * room;
+    if (lit * room > .004) c += mix(GREEN * lit, HOT * max(lit, head), min(1.0, head * 1.2)) * mask(rainGlyph(fc, 3, w), l, w) * room;
 
     // Emoji and text on a painted background keep their own colours.
     bool own = painted || (k && (k->flags & 4));
@@ -370,7 +397,7 @@ static float3 agentWindow(float2 g, int i, constant Agent &a, const device Cell 
     float alert = a.look.y, red = a.look.z, flash = a.look.w, T = u.time.x, amt = min(1.0, max(u.time.z, u.time.w));
     float3 key = mix(GREEN, float3(1, .33, .28), red), hot = mix(HOT, float3(1, .78, .74), red), col = u.background.rgb;
     float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12);
-    float2 rb = amt > .002 ? drops(rc, 3, .18 + .62 * amt, u.time.y) : 0;
+    float2 rb = amt > .002 ? drops(rc, 3, density(amt, u), u.time.y) : 0;
     float h = h1(gc.x * 1.3 + i * 31), per = 11 + 9 * h, q = fract((a.look.x * (6 + 8 * h) - c.y) / per + h * 5) * per;  // extra fall, driven by the agent's work
     float own = exp(-q / 3) * step(.35, h), ownHead = step(q, 1.0) * step(.35, h);
     float lit = max(rb.x * gain, own * .45), head = max(rb.y * gain, ownHead * .8), m = mask(rainGlyph(rc, 3, w), f, w);
@@ -414,10 +441,10 @@ fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffe
                       constant Key *keys [[buffer(2)]], constant Zone *zones [[buffer(3)]], constant uint *rain [[buffer(4)]],
                       constant Pane *panes [[buffer(5)]], constant int4 *lines [[buffer(6)]],
                       const device Cell *leftCells [[buffer(7)]], constant Pane *leftPanes [[buffer(8)]], constant int4 *leftLines [[buffer(9)]],
-                      const device Cell *agentCells [[buffer(10)]], constant Agent *agents [[buffer(11)]],
+                      const device Cell *agentCells [[buffer(10)]], constant Agent *agents [[buffer(11)]], constant float4 *ripples [[buffer(12)]],
                       texture2d<float> mono [[texture(0)]], texture2d<float> color [[texture(1)]], texture2d<float> glowing [[texture(2)]]) {
     float2 cell = float2(u.place.zw), g = position.xy - float2(u.place.xy);
-    World now = {u, cells, panes, lines, u.count.x, u.count.y, keys, zones, rain, mono, color, glowing, cell};
+    World now = {u, cells, panes, lines, u.count.x, u.count.y, keys, ripples, zones, rain, mono, color, glowing, cell};
     float2 g0 = g;
     int at = paneAt(floor(g / cell), panes, u.count.x);
     float e = at >= 0 ? panes[at].state.w : 0;
@@ -428,7 +455,7 @@ fragment float4 scene(float4 position [[position]], constant Uniforms &u [[buffe
     float4 c;
     if (u.zoom.x < .5) c = shade(g, true, now);
     else {                                   // zoom: the cursor opens into a glowing doorway, and the next tab is inside it
-        World left = {u, leftCells, leftPanes, leftLines, u.count.z, u.count.w, keys, zones, rain, mono, color, glowing, cell};
+        World left = {u, leftCells, leftPanes, leftLines, u.count.z, u.count.w, keys, ripples, zones, rain, mono, color, glowing, cell};
         bool back = u.zoom.x > 1.5;
         float2 res = u.view.xy, m = res * .5 - float2(u.place.xy), f = u.zoom.zw, door = u.door.xy;
         float p = clamp(u.zoom.y, 0.0, 1.0), z = 1 - pow(1 - pow(p, 1.25), 2.6), dpr = u.tune.w;

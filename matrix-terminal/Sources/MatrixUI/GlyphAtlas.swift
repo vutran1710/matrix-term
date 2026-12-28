@@ -1,21 +1,21 @@
 // Turns characters into cell-sized tiles on two textures: greyscale for text, colour for emoji.
-// Wide characters take two neighbouring tiles. Fonts are the bundled ones, with CoreText's fallback.
-import CoreText
-import Foundation
+// Wide characters take two neighbouring tiles. What the chosen font lacks comes from the bundled one, then from CoreText.
+import AppKit
 import MatrixCore
 import Metal
 
 final class GlyphAtlas {
     private struct Key: Hashable {
-        var glyph: GlyphID
+        var glyph: MatrixCore.GlyphID
         var style: Int  // index into `fonts`
         var mirrored = false
     }
 
     /// The rain: the same font and size as the text, only mirrored. Half-width katakana, digits and a few symbols.
-    private static let rainCharacters = (0xFF71...0xFF9D).map { GlyphID($0) } + "0123456789:=*+<>".unicodeScalars.map(\.value)
+    private static let rainCharacters = (0xFF71...0xFF9D).map { MatrixCore.GlyphID($0) } + "0123456789:=*+<>".unicodeScalars.map(\.value)
 
     static let colorBit: UInt32 = 1 << 31
+    let family: String?
     let pixelSize: CGFloat
     let cellWidth, cellHeight, thickness, baseline: Int
     let mono, color: MTLTexture
@@ -28,22 +28,16 @@ final class GlyphAtlas {
     /// Side lengths of the two textures. They start small, because most people never need more.
     private let sides: (mono: Int, color: Int)
 
-    init(device: MTLDevice, pixelSize: CGFloat, sides: (mono: Int, color: Int) = (2048, 512)) {
-        (self.pixelSize, self.sides) = (pixelSize, sides)
-        fonts = ["Regular", "Bold", "Italic", "BoldItalic"].map { face in
-            let url = resource("Fonts/UDEVGothic35NF-\(face).ttf")
-            guard let found = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
-                fatalError("missing font \(url.path)")
-            }
-            return CTFontCreateWithFontDescriptor(found, pixelSize, nil)
-        }
+    init(device: MTLDevice, family: String?, pixelSize: CGFloat, sides: (mono: Int, color: Int) = (2048, 512)) {
+        (self.family, self.pixelSize, self.sides) = (family, pixelSize, sides)
+        fonts = Self.faces(of: family, size: pixelSize)
         var m = CGGlyph(0), char = UniChar(UInt8(ascii: "M")), advance = CGSize.zero
         CTFontGetGlyphsForCharacters(fonts[0], &char, &m, 1)
         CTFontGetAdvancesForGlyphs(fonts[0], .horizontal, &m, &advance, 1)
         cellWidth = Int(advance.width.rounded())
-        cellHeight = Int((pixelSize * 1.42).rounded())  // the lab's line height
         thickness = max(1, Int((pixelSize / 14).rounded()))
         let ascent = CTFontGetAscent(fonts[0]), descent = CTFontGetDescent(fonts[0])
+        cellHeight = Int(max(pixelSize * 1.42, ascent + descent).rounded())  // the lab's line height, more for tall fonts
         baseline = Int(((CGFloat(cellHeight) - ascent - descent) / 2 + ascent).rounded())
 
         func texture(_ format: MTLPixelFormat, _ side: Int) -> MTLTexture {
@@ -56,14 +50,34 @@ final class GlyphAtlas {
         rain = Self.rainCharacters.map { rasterize(Key(glyph: $0, style: 0, mirrored: true), String(Character(Unicode.Scalar($0)!)), tiles: 1)! }
     }
 
+    /// Regular, bold, italic and both, of an installed family. The bundled font stands in for nil or one that is gone.
+    static func faces(of family: String?, size: CGFloat) -> [CTFont] {
+        let bundled = ["Regular", "Bold", "Italic", "BoldItalic"].map { face in
+            let url = resource("Fonts/UDEVGothic35NF-\(face).ttf")
+            guard let found = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
+                fatalError("missing font \(url.path)")
+            }
+            return CTFontCreateWithFontDescriptor(found, size, nil)
+        }
+        func installed(_ traits: NSFontTraitMask) -> NSFont? {
+            family.flatMap { NSFontManager.shared.font(withFamily: $0, traits: traits, weight: traits.contains(.boldFontMask) ? 9 : 5, size: size) }
+        }
+        guard let regular = installed([]) else { return bundled }
+        return zip([[], .boldFontMask, .italicFontMask, [.boldFontMask, .italicFontMask]] as [NSFontTraitMask], bundled).map { traits, spare in
+            // Few fonts have the rain's half-width katakana.
+            let fallback = CTFontDescriptorCreateWithAttributes([kCTFontCascadeListAttribute: [CTFontCopyFontDescriptor(spare)]] as CFDictionary)
+            return CTFontCreateCopyWithAttributes(installed(traits) ?? regular, size, nil, fallback)
+        }
+    }
+
     /// An empty atlas with more room, or nil if this is as large as they get.
     func larger() -> GlyphAtlas? {
         guard sides.mono < 8192 else { return nil }
-        return GlyphAtlas(device: mono.device, pixelSize: pixelSize, sides: (sides.mono * 2, sides.color * 2))
+        return GlyphAtlas(device: mono.device, family: family, pixelSize: pixelSize, sides: (sides.mono * 2, sides.color * 2))
     }
 
     /// The tile for what a cell shows, or nil when the atlas is full.
-    func slot(for glyph: GlyphID, flags: Cell.Flags, text: () -> String) -> UInt32? {
+    func slot(for glyph: MatrixCore.GlyphID, flags: Cell.Flags, text: () -> String) -> UInt32? {
         guard glyph != 0 else { return 0 }
         let key = Key(glyph: glyph, style: (flags.contains(.bold) ? 1 : 0) + (flags.contains(.italic) ? 2 : 0))
         let base: UInt32

@@ -15,6 +15,8 @@ final class World {
     }
 
     struct KeyDrop { var pane: Int, x, y, start: Double }
+    /// Rings around a click, in cells of the window.
+    struct Ripple { var x, y, start: Double }
     struct Zone { var x, y, width, height, start, life: Double }
 
     /// The dive from one tab into the next, or the same move backwards.
@@ -28,6 +30,8 @@ final class World {
 
     let agents: AgentDeck
     var motion: Motion
+    /// How many drops fall, compared with what the preset was tuned with.
+    var density = 1.0
     /// Size of the window's grid, in cells.
     var cols = 0, rows = 0
     /// Size of a cell in pixels.
@@ -39,6 +43,7 @@ final class World {
     var isDimmed = false
     private(set) var dim = 0.0
     private(set) var drops: [KeyDrop] = []
+    private(set) var ripples: [Ripple] = []
     private(set) var zones: [Zone] = []
     /// When the dividing lines started to grow.
     private(set) var linesStart = -100.0
@@ -58,7 +63,7 @@ final class World {
     func arrange(_ new: Scene) {
         if new.lines != scene.lines { linesStart = time }
         scene = new
-        (drops, zones, zoom) = ([], [], nil)
+        (drops, ripples, zones, zoom) = ([], [], [], nil)
         busyUntil = max(busyUntil, time + motion.split / 1000)
     }
 
@@ -116,6 +121,15 @@ final class World {
         busyUntil = max(busyUntil, time + after + 1.6)
     }
 
+    func clicked(x: Int, y: Int) {
+        wake()
+        guard motion.drip > 0 else { return }
+        ripples = ripples.suffix(3) + [Ripple(x: Double(x), y: Double(y), start: time)]
+        busyUntil = max(busyUntil, time + Self.rippleLife)
+    }
+
+    private static let rippleLife = 2.0
+
     // MARK: Time
 
     /// How fast the rain falls compared with the lab.
@@ -147,6 +161,7 @@ final class World {
         if alternate { rain = min(rain, 0.08) }
 
         drops.removeAll { time - $0.start > 1.6 }
+        ripples.removeAll { time - $0.start > Self.rippleLife }
         stepZones()
         if moving || load > 0 { return .moving }
         return rain > 0 || idle > 0 || !agents.windows.isEmpty ? .ambient : .still
