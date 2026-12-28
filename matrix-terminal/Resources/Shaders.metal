@@ -72,11 +72,14 @@ static float h2(float2 p) {
     return fract((p.x + p.y) * p.x * 7.13);
 }
 
+// Rows a column's rain falls per second: 4 to 60. Each doubling is equally likely, so half the columns stay below 16.
+static float speed(float x, float seed) { return 4 * pow(15.0, h1(x * 3.1 + seed)); }
+
 // MARK: Glow
 
 // Some drops carry a charge and glow, each with its own strength and flicker. y is continuous, so the light is smooth.
 static float charge(float x, float y, float dens, float t, float rt) {
-    float h = h1(x + 3), per = 26 + 44 * h1(x * 1.7 + 3), sp = 8 + 15 * h1(x * 3.1 + 3), z = (rt * sp - y) / per + h * 7, n = floor(z), d = fract(z) * per;
+    float h = h1(x + 3), per = 26 + 44 * h1(x * 1.7 + 3), sp = speed(x, 3), z = (rt * sp - y) / per + h * 7, n = floor(z), d = fract(z) * per;
     if (h2(float2(x + 3, n)) > dens) return 0;
     float r = h2(float2(x * 1.9 + 11, n + 5));
     if (r < .62) return 0;
@@ -196,7 +199,7 @@ static float4 text(const device Cell *k, float2 c, float2 l, thread float &occ, 
 
 // One light field over one glyph grid. x: brightness, y: head of a drop.
 static float2 drops(float2 c, float seed, float dens, float rt) {
-    float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = 8 + 15 * h1(c.x * 3.1 + seed);
+    float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y) / per + h * 7, d = fract(z) * per;
     if (h2(float2(c.x + seed, floor(z))) > dens) return 0;
     return float2(exp(-d / (5 + 9 * h)), step(d, 1.0));
@@ -204,7 +207,7 @@ static float2 drops(float2 c, float seed, float dens, float rt) {
 
 // The light around the same drops. y is continuous, so it has no steps and fades in at the front.
 static float halo(float2 c, float seed, float dens, float rt) {
-    float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = 8 + 15 * h1(c.x * 3.1 + seed);
+    float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y + .5) / per + h * 7, d = fract(z) * per;
     if (h2(float2(c.x + seed, floor(z))) > dens) return 0;
     return exp(-d / (5 + 9 * h)) * smoothstep(0.0, 1.4, d);
