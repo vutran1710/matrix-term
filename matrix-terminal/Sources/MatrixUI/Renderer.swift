@@ -20,7 +20,7 @@ final class Renderer {
     private struct Uniforms {
         var background: SIMD4<Float>
         var place, grid, count, more: SIMD4<Int32>
-        var time, tune, zoom, view, door, rain, main, pale: SIMD4<Float>
+        var time, tune, zoom, view, door, rain, main, pale, title: SIMD4<Float>
     }
 
     private struct GPUAgent {
@@ -115,7 +115,8 @@ final class Renderer {
             view: SIMD4(Float(target.width), Float(target.height),
                         motion.split > 0 ? Float((world.time - world.linesStart) / (motion.split / 1000)) : 1, Float(world.blink)),
             door: world.zoom.map { SIMD4(Float($0.size.x), Float($0.size.y), 0, 0) } ?? .zero,
-            rain: SIMD4(Float(world.density), 0, 0, 0), main: float(palette.foreground), pale: float(palette.hot)
+            rain: SIMD4(Float(world.density), world.isFirstRain ? 1 : 0, 0, 0), main: float(palette.foreground), pale: float(palette.hot),
+            title: SIMD4<Float>(world.title)
         )
         let agents = gpuAgents(world.agents, epoch: epoch)
         var keys = (0..<12).map { i -> SIMD4<Float> in

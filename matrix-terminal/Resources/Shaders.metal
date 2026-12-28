@@ -21,8 +21,9 @@ struct Uniforms {
     float4 zoom;   // 0 none, 1 forwards, 2 back; progress; centre of the doorway
     float4 view;   // size in pixels, dividing lines' growth 0...1, cursor blink
     float4 door;   // size of the doorway when the zoom starts
-    float4 rain;   // density
+    float4 rain;   // density; whether it only began to fall when the app started
     float4 main, pale;  // colours
+    float4 title;  // the opening's name: how far it has formed (1 when complete), how far it has gone, turn, flash
 };
 
 struct Agent {
@@ -83,12 +84,15 @@ static float speed(float x, float seed) { return 4 * pow(15.0, h1(x * 3.1 + seed
 // How likely each drop is to exist, for rain of the given strength.
 static float density(float amt, constant Uniforms &u) { return min(1.0, (.18 + .62 * amt) * u.rain.x); }
 
+// After the app starts, a column holds only drops that came in from the top edge, `rows` being what has scrolled by since.
+static bool fell(float n, float h, float per, float rows, constant Uniforms &u) { return u.rain.y < .5 || (h * 7 - n) * per <= rows; }
+
 // MARK: Glow
 
 // Some drops carry a charge and glow, each with its own strength and flicker. y is continuous, so the light is smooth.
-static float charge(float x, float y, float dens, float t, float rt) {
+static float charge(float x, float y, float dens, float t, float rt, float rows, constant Uniforms &u) {
     float h = h1(x + 3), per = 26 + 44 * h1(x * 1.7 + 3), sp = speed(x, 3), z = (rt * sp - y) / per + h * 7, n = floor(z), d = fract(z) * per;
-    if (h2(float2(x + 3, n)) >= dens) return 0;
+    if (h2(float2(x + 3, n)) >= dens || !fell(n, h, per, rows, u)) return 0;
     float r = h2(float2(x * 1.9 + 11, n + 5));
     if (r < .62) return 0;
     return (r - .45) * 1.8 * (.72 + .28 * sin(t * (1.5 + 4 * h) + r * 40)) * exp(-d / (3.5 + 6 * h)) * smoothstep(0.0, .8, d);
@@ -113,12 +117,12 @@ fragment float4 glow(float4 position [[position]], constant Uniforms &u [[buffer
     int pane = paneAt(gc, panes, u.count.x);
     float off = pane >= 0 ? panes[pane].shape.z : 0, y = q.y + off, cy = gc.y + off, dens = density(min(1.0, max(u.time.z, u.time.w)), u), fh = 0;
     // Light runs up and down its own column, never sideways.
-    float halo = charge(gc.x, y, dens, u.time.x, u.time.y);
+    float halo = charge(gc.x, y, dens, u.time.x, u.time.y, off, u);
     for (int k = -7; k <= 7; k++) {
         float n = cy + k, dy = y - n - .5;
         fh += flare(float2(gc.x, n), u) * exp(-dy * dy * .085);
     }
-    return float4(halo * .5, fh * .5, charge(gc.x, cy + .5, dens, u.time.x, u.time.y), flare(float2(gc.x, cy), u));
+    return float4(halo * .5, fh * .5, charge(gc.x, cy + .5, dens, u.time.x, u.time.y, off, u), flare(float2(gc.x, cy), u));
 }
 
 // MARK: Text
@@ -207,18 +211,18 @@ static float4 text(const device Cell *k, float2 c, float2 l, thread float &occ, 
 // MARK: Rain, keys and light
 
 // One light field over one glyph grid. x: brightness, y: head of a drop.
-static float2 drops(float2 c, float seed, float dens, float rt) {
+static float2 drops(float2 c, float seed, float dens, float rt, float rows, constant Uniforms &u) {
     float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y) / per + h * 7, d = fract(z) * per;
-    if (h2(float2(c.x + seed, floor(z))) >= dens) return 0;
+    if (h2(float2(c.x + seed, floor(z))) >= dens || !fell(floor(z), h, per, rows, u)) return 0;
     return float2(exp(-d / (5 + 9 * h)), step(d, 1.0));
 }
 
 // The light around the same drops. y is continuous, so it has no steps and fades in at the front.
-static float halo(float2 c, float seed, float dens, float rt) {
+static float halo(float2 c, float seed, float dens, float rt, float rows, constant Uniforms &u) {
     float h = h1(c.x + seed), per = 26 + 44 * h1(c.x * 1.7 + seed), sp = speed(c.x, seed);
     float z = (rt * sp - c.y + .5) / per + h * 7, d = fract(z) * per;
-    if (h2(float2(c.x + seed, floor(z))) >= dens) return 0;
+    if (h2(float2(c.x + seed, floor(z))) >= dens || !fell(floor(z), h, per, rows, u)) return 0;
     return exp(-d / (5 + 9 * h)) * smoothstep(0.0, 1.4, d);
 }
 
@@ -226,6 +230,40 @@ static float halo(float2 c, float seed, float dens, float rt) {
 static float spark(float2 c, float time) {
     float t = time * 1.7 + h2(c + 3.3) * 9;
     return h2(c + floor(t) * 5.1) > .74 ? pow(sin(fract(t) * 3.1416), 1.4) : 0;
+}
+
+// The app's name, one byte per column, the top row in the lowest bit.
+constant uchar TITLE[] = {0x7F, 0x02, 0x0C, 0x02, 0x7F, 0, 0x7E, 0x11, 0x11, 0x11, 0x7E, 0, 0x01, 0x01, 0x7F, 0x01, 0x01, 0,
+                          0x7F, 0x09, 0x19, 0x29, 0x46, 0, 0x41, 0x7F, 0x41, 0, 0x63, 0x14, 0x08, 0x14, 0x63};
+constant float2 TITLE_SIZE = float2(33, 7);
+
+// The name as solid letters. Their fronts stand on the grid; their sides run back smoothly and turn. `p` is in cells.
+// x: light, y: how white, z: how solid the face behind the glyphs is, w: 1 on the letters.
+static float4 title(float2 p, constant Uniforms &u) {
+    float2 c = floor(p);
+    float2 grid = float2(u.grid.xy);
+    float wide = floor(grid.x * .84 / TITLE_SIZE.x), tall = min(wide, floor(grid.y * .6 / TITLE_SIZE.y));
+    if (wide < 1 || tall < 1) return 0;      // no room for it
+    float2 unit = float2(wide, tall), corner = floor((grid - TITLE_SIZE * unit) * .5);
+    float formed = u.title.x, gone = u.title.y, late = max(0.0, gone * 1.5 - .5 * h1(c.x * 1.3 + 5));
+    float fallen = floor(late * late * grid.y * .8);  // column by column it lets go and falls
+    c.y -= fallen;
+    p.y -= fallen;
+    if (h2(c + 17) < gone * gone) return 0;
+    float2 back = float2(u.title.z * 1.3, .75) * unit;  // from the front of a letter to its back
+    const int depth = 16;
+    for (int k = 0; k <= depth; k++) {       // the first layer met is the one in front
+        float deep = float(k) / depth;
+        float2 at = p - corner - back * deep, px = floor(at / unit);
+        if (any(px < 0) || any(px >= TITLE_SIZE) || !(TITLE[int(px.x)] >> int(px.y) & 1)) continue;
+        // The rain that passes leaves it behind.
+        float since = formed - (.06 + .36 * h1(c.x * 2.3 + 1) + .5 * c.y / grid.y);
+        if (since < 0) return 0;
+        float fresh = exp(-since * 9);
+        if (k > 0) return float4(.34 - .26 * deep + fresh * .5, fresh * .7, .17 - .14 * deep, 1);
+        return float4(1.15, max(max(fresh, u.title.w), .25 + .45 * (1 - at.y / (unit.y * TITLE_SIZE.y))), .27 + .35 * u.title.w, 1);
+    }
+    return 0;
 }
 
 // Each keystroke lands from above, drips on below, and sends a ring through the grid.
@@ -314,19 +352,19 @@ static float4 shade(float2 g, bool live, thread const World &w) {
     float amt = min(1.0, max(u.time.z, idle) + boost), dn = density(amt, u);
     float2 rc = gc + float2(0, rows), kb = inside ? keyLight(rc, P.data.w, w) : 0;
     float3 ring = ripple(screen, w);
-    float2 fc = rc - ring.xy, rb = amt > .002 ? drops(fc, 3, dn, RT) : 0;  // where the rain here comes from
+    float2 fc = rc - ring.xy, rb = amt > .002 ? drops(fc, 3, dn, RT, rows, u) : 0;  // where the rain here comes from
     if (inside) {                            // the cursor is the head of a standing stream
         float2 d = floor((P.trail.zw - float2(0, P.state.x)) / cell + .5) - gc;
         if (abs(d.x) < .5 && d.y > 0) kb.x = max(kb.x, .5 * drip * P.cursor.w * exp(-d.y / 4) * (.75 + .25 * sin(T * 5 + d.y * 1.6)));
     }
-    float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12), far = amt > .002 ? drops(fc, 71, dn, RT).x * .35 : 0;
+    float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12), far = amt > .002 ? drops(fc, 71, dn, RT, rows, u).x * .35 : 0;
 
     // An empty cell: the light shows a rain glyph. A cell with text: the same light falls on the text.
     float beside = inside && (holds(cellAt(gc - float2(1, 0), P, w)) || holds(cellAt(gc + float2(1, 0), P, w))) ? 1 : 0;
     float room = (1 - occ) * (1 - min(1.0, tx.a)) * (1 - .8 * beside * (1 - idle)) * open;
     // The rain shines brighter than in the lab and every stream has a halo. The light it throws on text is unchanged.
     float lit = max(rb.x, far) * gain * 1.45 + kb.x, head = max(rb.y * min(1.0, gain * 1.6), kb.y), pool = 0, across = l.x / cell.x - .5;
-    c += GREEN * halo(float2(fc.x, tg.y / cell.y + rows - ring.y), 3, dn, RT) * .24 * min(1.0, gain * 1.6) * exp(-across * across * 7) * (1 - .7 * occ) * (1 - idle * .3) * open;
+    c += GREEN * halo(float2(fc.x, tg.y / cell.y + rows - ring.y), 3, dn, RT, rows, u) * .24 * min(1.0, gain * 1.6) * exp(-across * across * 7) * (1 - .7 * occ) * (1 - idle * .3) * open;
 
     if (u.tune.z > 0 && amt > .002) {        // random glow: rg a soft halo, ba this cell's own charge and flare
         constexpr sampler smooth(filter::linear, address::clamp_to_edge);
@@ -338,6 +376,13 @@ static float4 shade(float2 g, bool live, thread const World &w) {
         c += GREEN * (hl.x * .42 + hl.y * .46) * exp(-fx * fx * 7) * s * (1 - .7 * occ) * open;
         lit = max(lit, max(pool, max(own.b * 2.3, own.a * 2.1) * s));
         head = max(head, max(smoothstep(.55, .95, own.b), smoothstep(.3, .9, own.a)) * s);
+    }
+    if (u.title.x > 0) {
+        float4 name = title(g / cell, u);
+        // Beside the letters the rain steps back a little; on them it keeps falling, and lights them as it goes.
+        lit = name.w > 0 ? name.x * (1 + rb.x * .5) : lit * mix(.4, 1.0, u.title.y);
+        head = name.w > 0 ? max(name.y, rb.y * .9 * step(.25, name.z)) : head * mix(.6, 1.0, u.title.y);
+        c += GREEN * name.z * room;
     }
     lit = max(lit, ring.z * 1.9);
     head = max(head, smoothstep(.3, .75, ring.z));
@@ -401,7 +446,7 @@ static float3 agentWindow(float2 g, int i, constant Agent &a, const device Cell 
     float alert = a.look.y, red = a.look.z, flash = a.look.w, T = u.time.x, amt = min(1.0, max(u.time.z, u.time.w));
     float3 key = mix(GREEN, float3(1, .33, .28), red), hot = mix(HOT, float3(1, .78, .74), red), col = u.background.rgb;
     float gain = (.38 + .62 * amt * amt) * min(1.0, amt * 12);
-    float2 rb = amt > .002 ? drops(rc, 3, density(amt, u), u.time.y) : 0;
+    float2 rb = amt > .002 ? drops(rc, 3, density(amt, u), u.time.y, rc.y - gc.y, u) : 0;
     float h = h1(gc.x * 1.3 + i * 31), per = 11 + 9 * h, q = fract((a.look.x * (6 + 8 * h) - c.y) / per + h * 5) * per;  // extra fall, driven by the agent's work
     float own = exp(-q / 3) * step(.35, h), ownHead = step(q, 1.0) * step(.35, h);
     float lit = max(rb.x * gain, own * .45), head = max(rb.y * gain, ownHead * .8), m = mask(rainGlyph(rc, 3, w), f, w);

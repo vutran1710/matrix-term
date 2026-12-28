@@ -51,11 +51,44 @@ final class World {
     /// When a pane, also one on another tab, last printed something.
     var lastOutput: (Int) -> Double = { _ in 0 }
 
+    /// The opening: when it began, how long its first rain takes, and when its title lets go.
+    private var opened = -100.0, rise = 0.0, titleEnds = -100.0, titleFall = 0.9
+
     private var energy = 0.0, busyUntil = 0.0, lastActivity = 0.0, lastKey = -10.0, nextZone = 1.5
 
     init(motion: Motion, agents: AgentDeck) { (self.motion, self.agents) = (motion, agents) }
 
     private var alternate: Bool { scene.active?.shown.alternateScreen ?? false }
+
+    // MARK: The opening
+
+    /// The first frame: the window is empty, rain comes in from the top and the app's name forms in it.
+    func open() {
+        guard motion.boot > 0 else { return }
+        (opened, rise) = (time, motion.boot / 1000)
+        titleEnds = time + rise + 1.7
+        rainTime = 0
+    }
+
+    /// Whether the rain on screen is still that of the opening. Later every column has long been full.
+    var isFirstRain: Bool { rise > 0 && rainTime < 600 }
+
+    /// 0 when the opening starts, 1 once its first rain has fallen.
+    var arrival: Double { rise > 0 ? min(1, (time - opened) / rise) : 1 }
+
+    /// As the shader wants it: how far the name has formed, how far it has gone, its turn, and the flash at the end of the first rain.
+    var title: SIMD4<Double> {
+        let gone = max(0, (time - titleEnds) / titleFall)
+        guard rise > 0, gone < 1 else { return .zero }
+        let t = time - opened, whole = rise + 2.6
+        return SIMD4(max(0.001, t / rise), gone, 1.15 * cos(.pi * min(1, t / whole)), t < rise ? 0 : exp(-(t - rise) * 3.5))
+    }
+
+    /// The person has work to do: the name makes way at once.
+    private func endTitle() {
+        guard time < titleEnds else { return }
+        (titleEnds, titleFall) = (time, 0.35)
+    }
 
     // MARK: Scenes
 
@@ -94,8 +127,12 @@ final class World {
 
     func wake() { lastActivity = time }
 
+    /// How long nobody has typed and nothing was printed, in seconds.
+    var quiet: Double { time - lastActivity }
+
     func keyPressed() {
         wake()
+        endTitle()
         lastKey = time
     }
 
@@ -108,9 +145,9 @@ final class World {
 
     /// 1 while the cursor's box is lit, 0 between blinks. Only typing holds it lit; output and focus do not matter.
     var blink: Double {
-        let pause = 0.4, period = 0.7, fade = 0.05, quiet = time - lastKey
-        guard rain > 0, quiet > pause else { return 1 }
-        let phase = (quiet - pause).truncatingRemainder(dividingBy: period), half = period / 2
+        let pause = 0.4, period = 0.7, fade = 0.05, sinceKey = time - lastKey
+        guard rain > 0, sinceKey > pause else { return 1 }
+        let phase = (sinceKey - pause).truncatingRemainder(dividingBy: period), half = period / 2
         return phase < half ? min(1, (half - phase) / fade) : max(0, (phase - period + fade) / fade)
     }
 
@@ -138,7 +175,7 @@ final class World {
     func step(_ elapsed: Double) -> Pace {
         let dt = min(0.05, elapsed)
         time += dt
-        var moving = time < busyUntil
+        var moving = time < busyUntil || title.x > 0
         for pane in scene.panes where pane.step(dt, time: time, motion: motion, active: pane === scene.active) { moving = true }
         if let z = zoom, time - z.start >= z.duration { zoom = nil }
 
@@ -156,7 +193,9 @@ final class World {
         energy *= exp(-dt / 1.1)
         if energy < 0.01 { energy = 0 }
         let load = energy * motion.react / 100, base = motion.rain / 100
-        rainTime += dt * Self.fall * (1 + load * 1.8 + idle * 0.3)
+        // The first rain falls faster, to fill the window while the music climbs.
+        let rush = rise > 0 ? 2.2 * exp(-max(0, time - opened - rise) * 1.5) : 0
+        rainTime += dt * Self.fall * (1 + load * 1.8 + idle * 0.3 + rush)
         rain = min(1, base + load * 0.4 * min(1, base * 10 + 0.2))
         if alternate { rain = min(rain, 0.08) }
 
@@ -170,7 +209,7 @@ final class World {
     /// Now and then a random block of cells lights up for a couple of seconds.
     private func stepZones() {
         zones.removeAll { time - $0.start > $0.life }
-        guard motion.zone > 0, rain > 0, !alternate else {
+        guard motion.zone > 0, rain > 0, !alternate, title.x == 0 else {
             nextZone = time + 1
             if alternate { zones = [] }
             return

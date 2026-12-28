@@ -57,7 +57,7 @@ jobs:
       - name: The bundle is complete and its signature holds
         run: |
           codesign --verify --strict build/MatrixTerminal.app
-          for f in Shaders.metal presets.json shell/agent.sh shell/zsh/.zshenv Fonts/UDEVGothic35NF-Regular.ttf; do
+          for f in Shaders.metal presets.json shell/agent.sh shell/zsh/.zshenv Fonts/UDEVGothic35NF-Regular.ttf Sounds/{rain,key,dive}.m4a; do
             test -s "build/MatrixTerminal.app/Contents/Resources/$f"
           done
       - run: ditto -c -k --keepParent build/MatrixTerminal.app MatrixTerminal.zip

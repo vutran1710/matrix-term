@@ -1,0 +1,8 @@
+These recordings are in the public domain (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/).
+They were made from the previews on Freesound, cut to length; the app changes them further when it starts.
+
+rain.m4a   "UIGlitch_User interface hi pitch glitch sequence beep 023" by pryanic   https://freesound.org/s/782981/
+key.m4a    "Keyboard_Tactile_8" by StavSounds                                       https://freesound.org/s/766639/
+dive.m4a   "Glitch Whoosh" by Qvantor                                               https://freesound.org/s/881743/
+
+The opening theme and the error glitch are made in code.

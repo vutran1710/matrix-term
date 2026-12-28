@@ -1,7 +1,7 @@
 // Developer probe: runs the real app and feeds its window real key events from a script on stdin, so
 // input, drawing and latency can be checked without screen-recording or accessibility rights.
 // Commands: record FILE | stop | type TEXT | slow TEXT | key CODE [shift,ctrl,alt,cmd] | wait SECONDS | shot FILE
-//           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | state | hide | show | quit
+//           screen INDEX | size W H | paste TEXT | click X Y | drag X0 Y0 X1 Y1 | wheel LINES | source INPUT_SOURCE_ID | compose TEXT | commit TEXT | menu ITEM | state | hide | show | quit | early
 import AppKit
 import AVFoundation
 import MatrixUI
@@ -192,8 +192,9 @@ final class Recorder: @unchecked Sendable {
 let script = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
 Task { @MainActor in
     NSApp.deactivate()
-    try await Task.sleep(for: .seconds(1.5))
-    for line in script { try await run(line) }
+    // "early" as the first line catches the opening too.
+    try await Task.sleep(for: .seconds(script.first == "early" ? 0.1 : 1.5))
+    for line in script where line != "early" { try await run(line) }
     quit()
 }
 MainActor.assumeIsolated { runApp() }

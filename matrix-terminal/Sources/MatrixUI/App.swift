@@ -147,6 +147,8 @@ import MatrixCore
             ]),
             ("Effects", Motion.Preset.allCases.map { item($0.rawValue, #selector(TerminalView.choosePreset(_:))) } + [
                 .separator(), item("Original Colours", #selector(TerminalView.toggleOriginalColors(_:))),
+                .separator(), item("Opening Sound", #selector(TerminalView.toggleOpeningSound(_:))),
+                item("Background Sound", #selector(TerminalView.toggleBackgroundSound(_:))),
                 item("Glitch Sound", #selector(TerminalView.toggleGlitchSound(_:))),
             ]),
             ("Window", [

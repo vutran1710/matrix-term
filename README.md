@@ -90,7 +90,13 @@ What a font lacks, such as the rain's katakana, comes from the built-in one.
 
 The Effects menu has four presets: **Daily**, **Cinematic** (the default), **Overload** and **Still**. Program
 colours are tinted into the green world, with reds and ambers kept because they carry meaning; **Original Colours**
-turns that off. **Glitch Sound** silences failures. Reduce Motion switches to Still, and Low Power Mode calms the stronger presets.
+turns that off. Reduce Motion switches to Still, and Low Power Mode calms the stronger presets.
+
+The app opens on an empty window: rain starts to fall together with a short theme, and the name forms in it as solid
+letters that fall apart again, at once if you press a key. After that you hear the code fall, harder when a program
+prints a lot, every key you press and the dive between tabs. The rain is heard only while you use the window, and falls
+silent after two quiet minutes. **Opening Sound**, **Background Sound** and **Glitch Sound** in the Effects menu turn
+each off. The theme and the glitch are made in code, the rest from recordings in the public domain.
 
 ## How it works
 
@@ -114,5 +120,6 @@ as in `v0.2.0-beta.1`, makes it a pre-release.
 ## Licence
 
 [MIT](LICENSE). The app bundles [UDEV Gothic](https://github.com/yuru7/udev-gothic) (SIL Open Font License) and
-libghostty-vt (MIT); their licences are in [`matrix-terminal/Resources`](matrix-terminal/Resources).
+libghostty-vt (MIT); their licences are in [`matrix-terminal/Resources`](matrix-terminal/Resources). The recorded sounds
+are [CC0](matrix-terminal/Resources/Sounds/SOURCES.txt).
 Not affiliated with any film or studio.

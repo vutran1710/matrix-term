@@ -35,6 +35,9 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     private let world: World
     private let sound = GlitchSound()
+    private let soundscape = Soundscape()
+    /// Whether the first frame has been drawn, which starts the opening.
+    private var hasOpened = false
     private let presets: [Motion.Preset: Motion]
     private var pace = World.Pace.moving
     private var lastDraw: CFTimeInterval = 0
@@ -47,6 +50,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     init(size: NSSize) throws {
         presets = try Motion.load(from: resource("presets.json"))
         world = World(motion: presets[Self.presetInUse]!, agents: try AgentDeck())
+        soundscape.prepare(rise: world.motion.boot / 1000)  // ready by the time the first frame is
         renderer = Renderer(font: Self.fontFamily, pixels: Self.defaultFontSize * (NSScreen.main?.backingScaleFactor ?? 2))
         super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
@@ -158,6 +162,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         let scene = scene()
         scene.panes.forEach(collect)
         world.cross(to: scene, back: back, through: box)
+        if world.motion.tab > 0, isVisible, isOn(Self.muteBackgroundKey) { soundscape.dive(seconds: world.motion.tab / 1000, back: back) }
         session.focus(isFocused)
         tabsChanged()
         redraw()
@@ -330,7 +335,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func glitch(_ id: Int) {
         let pane = world.scene.panes.first { $0.id == id } ?? self.pane
         pane.fail(at: world.time)
-        if isVisible, !UserDefaults.standard.bool(forKey: Self.muteKey) { sound.play(strength: world.motion.err / 100) }
+        if isVisible, isOn(Self.muteKey) { sound.play(strength: world.motion.err / 100) }
         redraw()
     }
 
@@ -453,8 +458,14 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard isVisible else { return link.isPaused = true }
         guard !renderer.isBusy else { return }  // the display link tries again
         let now = CACurrentMediaTime()
+        if !hasOpened {
+            hasOpened = true
+            world.open()
+            if world.motion.boot > 0, isOn(Self.muteOpeningKey) { soundscape.open() }
+        }
         pace = world.step(now - lastDraw)
         lastDraw = now
+        hearRain()
         let pressed = keyPressed
         let measure: ((CFTimeInterval) -> Void)? = Stats.shared.flatMap { stats in
             pressed.map { pressed in { stats.key(at: pressed, shownAt: $0) } }
@@ -466,9 +477,23 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         link.preferredFrameRateRange = pace == .ambient ? CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30) : .default
     }
 
+    // MARK: Sound
+
+    /// Sounds are on until someone turns them off.
+    private func isOn(_ muteKey: String) -> Bool { !UserDefaults.standard.bool(forKey: muteKey) }
+
+    private func toggle(_ muteKey: String) { UserDefaults.standard.set(isOn(muteKey), forKey: muteKey) }
+
+    /// The rain is heard as strongly as it is seen, in the window being used. After two quiet minutes it falls
+    /// silent, because playing sound would keep the Mac from going to sleep.
+    private func hearRain() {
+        let heard = isVisible && NSApp.isActive && window?.isKeyWindow == true && world.quiet < 120 && isOn(Self.muteBackgroundKey)
+        soundscape.setRain(heard ? world.rain * world.arrival : 0)
+    }
+
     // MARK: Look
 
-    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch", fontKey = "font", densityKey = "rainDensity", hueKey = "hue"
+    private static let presetKey = "preset", originalColorsKey = "originalColors", muteKey = "muteGlitch", muteOpeningKey = "muteOpening", muteBackgroundKey = "muteBackground", fontKey = "font", densityKey = "rainDensity", hueKey = "hue"
 
     /// nil is the built-in font.
     private static var fontFamily: String? { UserDefaults.standard.string(forKey: fontKey) }
@@ -508,15 +533,26 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         applyLook()
     }
 
-    @objc func toggleGlitchSound(_: Any?) {
-        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: Self.muteKey), forKey: Self.muteKey)
+    @objc func toggleGlitchSound(_: Any?) { toggle(Self.muteKey) }
+
+    @objc func toggleOpeningSound(_: Any?) {
+        toggle(Self.muteOpeningKey)
+        if !isOn(Self.muteOpeningKey) { soundscape.stopOpening() }
+    }
+
+    @objc func toggleBackgroundSound(_: Any?) {
+        toggle(Self.muteBackgroundKey)
+        world.wake()
+        hearRain()
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(choosePreset): item.state = item.title == Self.chosenPreset.rawValue ? .on : .off
         case #selector(toggleOriginalColors): item.state = UserDefaults.standard.bool(forKey: Self.originalColorsKey) ? .on : .off
-        case #selector(toggleGlitchSound): item.state = UserDefaults.standard.bool(forKey: Self.muteKey) ? .off : .on
+        case #selector(toggleGlitchSound): item.state = isOn(Self.muteKey) ? .on : .off
+        case #selector(toggleOpeningSound): item.state = isOn(Self.muteOpeningKey) ? .on : .off
+        case #selector(toggleBackgroundSound): item.state = isOn(Self.muteBackgroundKey) ? .on : .off
         default: break
         }
         return true
@@ -585,6 +621,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     @objc private func focusChanged() {
         session.focus(window?.isKeyWindow ?? false)
+        hearRain()
         redraw()
     }
 
@@ -594,6 +631,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
             redraw()
         } else {
             link.isPaused = true
+            hearRain()
         }
     }
 
@@ -607,6 +645,8 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func keyDown(with event: NSEvent) {
         keyPressed = event.timestamp
         world.keyPressed()
+        // Like the streak a key sends down its column: none where the preset has none, and one for a held key.
+        if world.motion.drip > 0, !event.isARepeat, isOn(Self.muteBackgroundKey) { soundscape.key(isReturn: keyMap[event.keyCode] == GHOSTTY_KEY_ENTER) }
         world.agents.answered(in: pane.id)
         if keyMap[event.keyCode] == GHOSTTY_KEY_ENTER {
             world.submitLine()
